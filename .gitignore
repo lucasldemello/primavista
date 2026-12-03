@@ -1,0 +1,9 @@
+node_modules
+dist
+public/audio
+android/app/build
+android/.gradle
+*.keystore
+*.jks
+.DS_Store
+.env
