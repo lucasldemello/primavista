@@ -19,6 +19,7 @@ export type StepOutcome = 'correct' | 'wrong' | 'pending';
 interface VexScoreProps {
   lesson: LessonSpec;
   activeGlobalIndex: number;
+  nextGlobalIndex?: number | null;
   outcomes: Record<number, StepOutcome>;
   showFingers: boolean;
   showAnchorMarks: boolean;
@@ -37,6 +38,7 @@ const KEY_DEFAULT_ACCIDENTAL: Record<KeySignatureId, Record<string, '#' | 'b' | 
 export const VexScore: React.FC<VexScoreProps> = ({
   lesson,
   activeGlobalIndex,
+  nextGlobalIndex = null,
   outcomes,
   showFingers,
   showAnchorMarks,
@@ -193,8 +195,11 @@ export const VexScore: React.FC<VexScoreProps> = ({
 
         const outcome = outcomes[currentGlobal];
         const isActive = currentGlobal === activeGlobalIndex;
+        const isNext = currentGlobal === nextGlobalIndex;
         if (isActive) {
           sn.setStyle({ fillStyle: '#0d7a55', strokeStyle: '#0d7a55' });
+        } else if (isNext) {
+          sn.setStyle({ fillStyle: '#d97706', strokeStyle: '#d97706' });
         } else if (outcome === 'correct') {
           sn.setStyle({ fillStyle: '#2d7a46', strokeStyle: '#2d7a46' });
         } else if (outcome === 'wrong') {
@@ -226,16 +231,28 @@ export const VexScore: React.FC<VexScoreProps> = ({
         beam.setContext(context).draw();
       }
 
-      if (onSelectNoteIndex) {
-        staveNotes.forEach((sn, idx) => {
-          const el = sn.getSVGElement();
-          if (el) {
-            el.style.cursor = 'pointer';
-            const gIdx = clickableIndices[idx];
-            el.addEventListener('click', () => onSelectNoteIndex(gIdx));
-          }
-        });
-      }
+      staveNotes.forEach((sn, idx) => {
+        const el = sn.getSVGElement();
+        if (!el) return;
+        const gIdx = clickableIndices[idx];
+        if (gIdx === activeGlobalIndex && el.parentElement) {
+          const bbox = (el as SVGGraphicsElement).getBBox();
+          const halo = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+          halo.setAttribute('x', String(bbox.x - 6));
+          halo.setAttribute('y', String(bbox.y - 6));
+          halo.setAttribute('width', String(bbox.width + 12));
+          halo.setAttribute('height', String(bbox.height + 12));
+          halo.setAttribute('rx', '8');
+          halo.setAttribute('fill', 'rgba(13, 122, 85, 0.13)');
+          halo.setAttribute('stroke', '#0d7a55');
+          halo.setAttribute('stroke-width', '1.5');
+          el.parentElement.insertBefore(halo, el);
+        }
+        if (onSelectNoteIndex) {
+          el.style.cursor = 'pointer';
+          el.addEventListener('click', () => onSelectNoteIndex(gIdx));
+        }
+      });
     });
 
     const svgEl = container.querySelector('svg');
@@ -248,7 +265,7 @@ export const VexScore: React.FC<VexScoreProps> = ({
       svgEl.style.height = 'auto';
       svgEl.style.display = 'block';
     }
-  }, [lesson, activeGlobalIndex, outcomes, showFingers, showAnchorMarks, compactSingleSystem, onSelectNoteIndex]);
+  }, [lesson, activeGlobalIndex, nextGlobalIndex, outcomes, showFingers, showAnchorMarks, compactSingleSystem, onSelectNoteIndex]);
 
   return (
     <div

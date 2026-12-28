@@ -124,6 +124,8 @@ export const App: React.FC = () => {
   const transportRef = useRef<AudioTransport | null>(null);
   const micTrackerRef = useRef<MicrophonePitchTracker | null>(null);
   const stablePitchRef = useRef<{ midi: number; since: number } | null>(null);
+  const hadMistakeOnCurrentRef = useRef<boolean>(false);
+  const tapTimerRef = useRef<number | null>(null);
 
   const flatEvents = useMemo(() => flattenPlayableEvents(lesson), [lesson]);
   const playableCount = useMemo(
@@ -134,6 +136,12 @@ export const App: React.FC = () => {
 
   const currentItem = flatEvents[cursorIndex] ?? null;
   const currentNote: NoteSpec | null = currentItem?.note ?? null;
+  const nextPlayableIndex = useMemo(() => {
+    for (let i = cursorIndex + 1; i < flatEvents.length; i++) {
+      if (flatEvents[i]?.note) return i;
+    }
+    return null;
+  }, [flatEvents, cursorIndex]);
   const prevPlayableNote: NoteSpec | null = useMemo(() => {
     for (let i = cursorIndex - 1; i >= 0; i--) {
       if (flatEvents[i]?.note) return flatEvents[i].note;
@@ -203,6 +211,7 @@ export const App: React.FC = () => {
       setExerciseCompleted(null);
       setSettingsOpen(false);
       setAssistedStep(false);
+      hadMistakeOnCurrentRef.current = false;
       setShowMicHelpFingerboard(false);
       setLastTapFeedback(null);
       setFeedbackTone('neutral');
@@ -229,6 +238,7 @@ export const App: React.FC = () => {
     setOutcomes({});
     setExerciseCompleted(null);
     setAssistedStep(false);
+    hadMistakeOnCurrentRef.current = false;
     setLastTapFeedback(null);
     setFeedbackTone('neutral');
     setFeedbackMsg(lesson.goal);
@@ -238,6 +248,7 @@ export const App: React.FC = () => {
     (wasCorrect: boolean, skillKey: string, skillKind: 'note' | 'interval' | 'rhythm') => {
       setOutcomes((prev) => ({ ...prev, [cursorIndex]: wasCorrect ? 'correct' : 'wrong' }));
       setState((prev) => recordSkillAttempt(prev, skillKey, skillKind, wasCorrect, assistedStep));
+      hadMistakeOnCurrentRef.current = false;
 
       let nextIdx = cursorIndex + 1;
       while (nextIdx < flatEvents.length && flatEvents[nextIdx].note === null) {
@@ -351,30 +362,52 @@ export const App: React.FC = () => {
   };
 
   const handleFingerboardTap = (tap: FingerboardTap) => {
-    if (!currentNote) return;
+    if (!currentNote || exerciseCompleted) return;
     const isCorrect = currentNote.fingerings.some(
       (f) =>
         f.stringId === tap.stringId &&
         f.finger === tap.finger &&
         f.placement === tap.placement,
     );
+
+    if (tapTimerRef.current !== null) {
+      window.clearTimeout(tapTimerRef.current);
+    }
     setLastTapFeedback({ tap, correct: isCorrect });
-    void transportRef.current?.playReferenceNote(currentNote.midi, 0.8, state.a4Hz);
+    tapTimerRef.current = window.setTimeout(() => {
+      setLastTapFeedback(null);
+    }, 650);
 
     if (isCorrect) {
+      void transportRef.current?.playReferenceNote(currentNote.midi, 0.8, state.a4Hz);
+      const firstTry = !hadMistakeOnCurrentRef.current;
       setFeedbackTone('correct');
       setFeedbackMsg(`${currentNote.solfege} · ${describeFingering(currentNote.fingerings[0])}`);
-      advanceCursor(true, `note:${currentNote.id}`, 'note');
+      advanceCursor(firstTry, `note:${currentNote.id}`, 'note');
     } else {
+      const semitones: Record<string, number> = {
+        '0:open': 0,
+        '1:low': 1,
+        '1:normal': 2,
+        '2:low': 3,
+        '2:high': 4,
+        '3:normal': 5,
+        '3:high': 6,
+        '4:normal': 7,
+      };
+      const tappedMidi =
+        VIOLIN_STRINGS[tap.stringId].openMidi + (semitones[`${tap.finger}:${tap.placement}`] ?? 0);
+      void transportRef.current?.playReferenceNote(tappedMidi, 0.45, state.a4Hz);
+
+      hadMistakeOnCurrentRef.current = true;
       const hint = currentNote.fingerings[0]
         ? describeFingering(currentNote.fingerings[0])
         : describeStaffPosition(currentNote);
       setFeedbackTone('wrong');
-      setFeedbackMsg(`Essa é ${currentNote.solfege} (${hint}).`);
+      setFeedbackMsg(`Quase! Toque em ${hint} (${currentNote.solfege}).`);
       setState((prev) =>
         recordSkillAttempt(prev, `note:${currentNote.id}`, 'note', false, assistedStep),
       );
-      setOutcomes((prev) => ({ ...prev, [cursorIndex]: 'wrong' }));
     }
   };
 
@@ -602,14 +635,17 @@ export const App: React.FC = () => {
             <span className="session-lesson-title">{lesson.title}</span>
             {countInText ? (
               <span className="session-countin">{countInText}</span>
-            ) : currentNote && !exerciseCompleted ? (
-              <span className="session-pos-hint">{describeStaffPosition(currentNote)}</span>
+            ) : !exerciseCompleted ? (
+              <span className="score-color-legend">
+                <i className="dot-now" /> Atual <i className="dot-next" /> Próxima
+              </span>
             ) : null}
           </div>
 
           <VexScore
             lesson={lesson}
             activeGlobalIndex={cursorIndex}
+            nextGlobalIndex={exerciseCompleted ? null : nextPlayableIndex}
             outcomes={outcomes}
             showFingers={state.showFingerGuides || assistedStep}
             showAnchorMarks={false}

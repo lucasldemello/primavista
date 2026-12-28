@@ -911,3 +911,29 @@ body {
   opacity: 0.45;
   cursor: default;
 }
+
+.score-color-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.score-color-legend i {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.score-color-legend .dot-now {
+  background: #0d7a55;
+}
+
+.score-color-legend .dot-next {
+  background: #d97706;
+  margin-left: 0.25rem;
+}

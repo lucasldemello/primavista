@@ -266,6 +266,31 @@ export const CURRICULUM_LESSONS: readonly LessonSpec[] = [
       { number: 8, events: [e('dos5', 'q', 'up'), e('dos5', 'q', 'down'), e('si4', 'h', 'up')] },
     ],
   },
+  {
+    id: 'f6-nona-sinfonia',
+    phase: 6,
+    phaseTitle: 'Fase 6 · Repertório Aplicado',
+    title: '9ª Sinfonia de Beethoven (Ode à Alegria)',
+    subtitle: 'Versão simplificada para iniciantes em Ré maior (cordas Ré e Lá, 2º–3º dedos juntos).',
+    goal: 'Tocar a melodia inteira em 4/4 alternando as cordas Ré e Lá.',
+    recommendedMode: 'fingerboard',
+    supportedModes: ['mic', 'fingerboard', 'rhythm'],
+    keySignature: 'D',
+    timeSignature: '4/4',
+    defaultBpm: 72,
+    focusStrings: [1, 2],
+    focusNoteIds: ['re4', 'mi4', 'fas4', 'sol4', 'la4'],
+    measures: [
+      { number: 1, events: [e('fas4', 'q', 'down'), e('fas4', 'q', 'up'), e('sol4', 'q', 'down'), e('la4', 'q', 'up')] },
+      { number: 2, events: [e('la4', 'q', 'down'), e('sol4', 'q', 'up'), e('fas4', 'q', 'down'), e('mi4', 'q', 'up')] },
+      { number: 3, events: [e('re4', 'q', 'down'), e('re4', 'q', 'up'), e('mi4', 'q', 'down'), e('fas4', 'q', 'up')] },
+      { number: 4, events: [e('fas4', 'q', 'down'), e('mi4', 'q', 'up'), e('mi4', 'h', 'down')] },
+      { number: 5, events: [e('fas4', 'q', 'up'), e('fas4', 'q', 'down'), e('sol4', 'q', 'up'), e('la4', 'q', 'down')] },
+      { number: 6, events: [e('la4', 'q', 'up'), e('sol4', 'q', 'down'), e('fas4', 'q', 'up'), e('mi4', 'q', 'down')] },
+      { number: 7, events: [e('re4', 'q', 'up'), e('re4', 'q', 'down'), e('mi4', 'q', 'up'), e('fas4', 'q', 'down')] },
+      { number: 8, events: [e('mi4', 'q', 'up'), e('re4', 'q', 'down'), e('re4', 'h', 'up')] },
+    ],
+  },
 ];
 
 export interface SightReadingGeneratorOptions {
