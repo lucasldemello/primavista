@@ -48,9 +48,10 @@ export const VexScore: React.FC<VexScoreProps> = ({
     if (!container) return;
     container.innerHTML = '';
 
-    const measuresPerRow = 2;
+    const isCompact = typeof window !== 'undefined' && window.innerWidth < 540;
+    const measuresPerRow = isCompact ? 1 : 2;
     const rows = Math.ceil(lesson.measures.length / measuresPerRow);
-    const width = 720;
+    const width = isCompact ? 372 : 720;
     const rowHeight = 148;
     const height = Math.max(170, rows * rowHeight + 24);
 
@@ -70,8 +71,8 @@ export const VexScore: React.FC<VexScoreProps> = ({
       const isFirstInRow = col === 0;
       const isVeryFirst = mIdx === 0;
 
-      const x = isFirstInRow ? 16 : 372;
-      const staveWidth = isFirstInRow ? 356 : 332;
+      const x = isCompact ? 10 : isFirstInRow ? 16 : 372;
+      const staveWidth = isCompact ? 352 : isFirstInRow ? 356 : 332;
       const y = 26 + row * rowHeight;
 
       const stave = new Stave(x, y, staveWidth);
@@ -214,8 +215,11 @@ export const VexScore: React.FC<VexScoreProps> = ({
     const svgEl = container.querySelector('svg');
     if (svgEl) {
       svgEl.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      svgEl.removeAttribute('width');
+      svgEl.removeAttribute('height');
       svgEl.style.width = '100%';
       svgEl.style.height = 'auto';
+      svgEl.style.display = 'block';
     }
   }, [lesson, activeGlobalIndex, outcomes, showFingers, showAnchorMarks, onSelectNoteIndex]);
 

@@ -55,8 +55,14 @@
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+body {
   min-height: 100vh;
   padding-bottom: 3.5rem;
   color: var(--ink);
@@ -65,8 +71,10 @@ body {
 
 .app-shell {
   max-width: 900px;
+  width: 100%;
   margin: 0 auto;
-  padding: 1.05rem;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
 }
 
 .topbar {
@@ -169,12 +177,22 @@ body {
   border-radius: var(--radius);
   padding: 1.25rem;
   box-shadow: var(--shadow);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .practice-layout {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+  min-width: 0;
+}
+
+.vex-score svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
 }
 
 .welcome-banner {
@@ -731,7 +749,18 @@ body {
 
 @media (max-width: 640px) {
   .app-shell {
-    padding: 0.75rem;
+    padding: max(0.85rem, env(safe-area-inset-top)) max(0.75rem, env(safe-area-inset-right))
+      max(1.25rem, env(safe-area-inset-bottom)) max(0.75rem, env(safe-area-inset-left));
+  }
+  .main-nav {
+    display: flex;
+    width: 100%;
+  }
+  .main-nav button {
+    flex: 1;
+    padding: 0.5rem 0.5rem;
+    font-size: 0.84rem;
+    text-align: center;
   }
   .card {
     padding: 0.95rem;

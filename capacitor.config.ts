@@ -4,6 +4,9 @@ const config: CapacitorConfig = {
   appId: 'dev.lucasdemello.primavista',
   appName: 'PrimaVista',
   webDir: 'dist',
+  android: {
+    adjustMarginsForEdgeToEdge: 'force',
+  },
 };
 
 export default config;
