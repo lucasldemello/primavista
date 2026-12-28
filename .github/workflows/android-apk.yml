@@ -62,12 +62,8 @@ jobs:
           fi
           npx cap sync android
 
-      - name: Ensure microphone & wake lock permissions in AndroidManifest
-        run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "RECORD_AUDIO" "$MANIFEST"; then
-            sed -i 's|<uses-permission android:name="android.permission.INTERNET" />|<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.WAKE_LOCK" />|' "$MANIFEST"
-          fi
+      - name: Configure Android microphone & wake lock permissions
+        run: node scripts/configure-android.mjs
 
       - name: Build Debug APK
         working-directory: android
