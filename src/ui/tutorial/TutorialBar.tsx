@@ -25,7 +25,7 @@ export const TUTORIAL_STEPS: readonly TutorialStep[] = [
   {
     id: 'trail',
     title: '4. Avance na Trilha no seu tempo',
-    body: 'Em "Trilha & Gerador" você passa das cordas soltas para dedos, armaduras e músicas como Brilha, estrelinha.',
+    body: 'Na aba "Trilha" você passa das cordas soltas para dedos, armaduras e músicas como Brilha, estrelinha, além de gerar novas partituras.',
   },
 ];
 

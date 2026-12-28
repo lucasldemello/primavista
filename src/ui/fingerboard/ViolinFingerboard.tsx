@@ -34,14 +34,14 @@ interface FretSlot {
 }
 
 const SLOTS: FretSlot[] = [
-  { finger: 0, placement: 'open', semitone: 0, y: 28, label: 'Solta' },
-  { finger: 1, placement: 'low', semitone: 1, y: 74, label: '1 baixo' },
-  { finger: 1, placement: 'normal', semitone: 2, y: 112, label: '1' },
-  { finger: 2, placement: 'low', semitone: 3, y: 148, label: '2 baixo' },
-  { finger: 2, placement: 'high', semitone: 4, y: 184, label: '2 alto' },
-  { finger: 3, placement: 'normal', semitone: 5, y: 218, label: '3' },
-  { finger: 3, placement: 'high', semitone: 6, y: 252, label: '3 alto' },
-  { finger: 4, placement: 'normal', semitone: 7, y: 284, label: '4' },
+  { finger: 0, placement: 'open', semitone: 0, y: 36, label: 'Solta' },
+  { finger: 1, placement: 'low', semitone: 1, y: 82, label: '1 baixo' },
+  { finger: 1, placement: 'normal', semitone: 2, y: 120, label: '1' },
+  { finger: 2, placement: 'low', semitone: 3, y: 156, label: '2 baixo' },
+  { finger: 2, placement: 'high', semitone: 4, y: 192, label: '2 alto' },
+  { finger: 3, placement: 'normal', semitone: 5, y: 226, label: '3' },
+  { finger: 3, placement: 'high', semitone: 6, y: 260, label: '3 alto' },
+  { finger: 4, placement: 'normal', semitone: 7, y: 292, label: '4' },
 ];
 
 const STRING_X: Record<ViolinStringId, number> = {
@@ -71,7 +71,7 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
       </div>
 
       <svg
-        viewBox="0 0 304 316"
+        viewBox="0 0 304 322"
         className="fingerboard-svg"
         role="group"
         aria-label="Espelho do violino com as cordas Sol, Ré, Lá e Mi"
@@ -90,14 +90,14 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
         </defs>
 
         {/* Borda sutil do braço em maple envernizado */}
-        <path d="M 40 42 L 264 42 L 279 306 L 25 306 Z" fill="url(#mapleNeck)" opacity="0.88" />
+        <path d="M 40 50 L 264 50 L 279 314 L 25 314 Z" fill="url(#mapleNeck)" opacity="0.88" />
         {/* Espelho de ébano */}
-        <path d="M 45 43 L 259 43 L 273 304 L 31 304 Z" fill="url(#ebonyWood)" />
+        <path d="M 45 51 L 259 51 L 273 312 L 31 312 Z" fill="url(#ebonyWood)" />
         {/* Pestana em marfim */}
-        <rect x="42" y="36" width="220" height="9" rx="3.5" fill="#f3ead8" stroke="#c8bc9f" strokeWidth="1" />
+        <rect x="42" y="45" width="220" height="8" rx="3" fill="#f3ead8" stroke="#c8bc9f" strokeWidth="1" />
 
         {/* Guias discretas das referências de 1ª posição */}
-        {[112, 184, 218, 284].map((y) => (
+        {[120, 192, 226, 292].map((y) => (
           <line
             key={y}
             x1="46"
@@ -125,7 +125,7 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
           </text>
         ))}
 
-        {/* As 4 cordas: Sol, Ré, Lá, Mi */}
+        {/* As 4 cordas: Sol, Ré, Lá, Mi (bem separadas do marcador 0) */}
         {VIOLIN_STRINGS.map((str) => {
           const x = STRING_X[str.id];
           const strokeW = 3.1 - str.id * 0.55;
@@ -133,24 +133,24 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
             <g key={str.id}>
               <rect
                 x={x - 16}
-                y="2"
+                y="1"
                 width="32"
-                height="20"
-                rx="10"
+                height="19"
+                rx="9.5"
                 fill={str.color}
-                opacity="0.14"
+                opacity="0.16"
               />
               <text
                 x={x}
-                y="16"
+                y="14"
                 textAnchor="middle"
-                fontSize="12.5"
+                fontSize="12"
                 fontWeight="800"
                 fill={str.color}
               >
                 {str.name}
               </text>
-              <line x1={x} x2={x} y1="40" y2="302" stroke="#dfd7c8" strokeWidth={strokeW} />
+              <line x1={x} x2={x} y1="48" y2="310" stroke="#dfd7c8" strokeWidth={strokeW} />
             </g>
           );
         })}
@@ -210,12 +210,12 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
                   }
                 }}
               >
-                <circle cx={x} cy={slot.y} r="15" fill="transparent" />
+                <circle cx={x} cy={slot.y} r="14" fill="transparent" />
                 {isTarget && !isFeedback && (
                   <circle
                     cx={x}
                     cy={slot.y}
-                    r="14"
+                    r="12.5"
                     fill="none"
                     stroke={str.color}
                     strokeWidth="1.8"
@@ -226,7 +226,7 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
                   <circle
                     cx={x}
                     cy={slot.y}
-                    r={isTarget || isFeedback ? 11 : 4.5}
+                    r={isTarget || isFeedback ? 9.5 : 4.5}
                     fill={
                       isTarget || isFeedback
                         ? fill
@@ -241,9 +241,9 @@ export const ViolinFingerboard: React.FC<ViolinFingerboardProps> = ({
                 {(isTarget || isFeedback) && (
                   <text
                     x={x}
-                    y={slot.y + 4}
+                    y={slot.y + 3.5}
                     textAnchor="middle"
-                    fontSize="11"
+                    fontSize="10.5"
                     fontWeight="800"
                     fill="#ffffff"
                     pointerEvents="none"

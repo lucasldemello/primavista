@@ -55,6 +55,10 @@
   box-sizing: border-box;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 html,
 body {
   margin: 0;
@@ -393,8 +397,10 @@ body {
   background: var(--score-paper);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 0.65rem;
-  overflow-x: auto;
+  padding: 0.45rem;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .live-feedback {
@@ -823,6 +829,37 @@ body {
 .tutorial-actions button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+
+.generator-form label.toggle-guide {
+  flex-direction: row;
+  align-items: center;
+}
+
+.lesson-header-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.25rem;
+}
+
+.completion-card {
+  background: linear-gradient(135deg, var(--ok-bg), var(--surface));
+  border: 1.5px solid var(--ok-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.completion-card h2 {
+  margin: 0;
+  color: var(--ok-ink);
+}
+
+.completion-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
 }
 
 .tutorial-focus-ring {

@@ -47,7 +47,11 @@ export const App: React.FC = () => {
       return 'light';
     }
   });
-  const [showWelcome, setShowWelcome] = useState<boolean>(() => state.totalNotesPracticed === 0);
+  const [exerciseCompleted, setExerciseCompleted] = useState<{
+    accuracy: number;
+    correctCount: number;
+    totalCount: number;
+  } | null>(null);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('primavista-tutorial-done') !== 'true';
@@ -172,6 +176,7 @@ export const App: React.FC = () => {
       setBpm(nextLesson.defaultBpm);
       setCursorIndex(0);
       setOutcomes({});
+      setExerciseCompleted(null);
       setAssistedStep(false);
       setShowMicHelpFingerboard(false);
       setLastTapFeedback(null);
@@ -181,6 +186,17 @@ export const App: React.FC = () => {
     },
     [stopMicrophone, stopTransport],
   );
+
+  const restartExercise = useCallback(() => {
+    stopTransport();
+    setCursorIndex(0);
+    setOutcomes({});
+    setExerciseCompleted(null);
+    setAssistedStep(false);
+    setLastTapFeedback(null);
+    setFeedbackTone('neutral');
+    setFeedbackMsg(lesson.goal);
+  }, [lesson.goal, stopTransport]);
 
   const advanceCursor = useCallback(
     (wasCorrect: boolean, skillKey: string, skillKind: 'note' | 'interval' | 'rhythm') => {
@@ -198,11 +214,9 @@ export const App: React.FC = () => {
           Object.values(outcomes).filter((v) => v === 'correct').length + (wasCorrect ? 1 : 0);
         const accuracy = Math.round((correctCount / Math.max(1, totalEvaluated)) * 100);
         setState((prev) => recordLessonRun(prev, lesson.id, accuracy, mode));
+        setExerciseCompleted({ accuracy, correctCount, totalCount: totalEvaluated });
         setFeedbackTone('correct');
-        setFeedbackMsg(
-          `Muito bem! Você fechou este trecho com ${accuracy}% de acerto. Pode repetir ou escolher o próximo passo na Trilha.`,
-        );
-        setCursorIndex(0);
+        setFeedbackMsg(`Exercício concluído com ${accuracy}% de acerto!`);
         setAssistedStep(false);
       } else {
         setCursorIndex(nextIdx);
@@ -257,7 +271,6 @@ export const App: React.FC = () => {
       });
       setMicActive(true);
       setMode('mic');
-      setShowWelcome(false);
       setFeedbackTone('neutral');
       setFeedbackMsg('Estou ouvindo! Toque no violino a nota destacada em verde.');
     } catch {
@@ -310,7 +323,6 @@ export const App: React.FC = () => {
 
   const handleFingerboardTap = (tap: FingerboardTap) => {
     if (!currentNote) return;
-    setShowWelcome(false);
     const isCorrect = currentNote.fingerings.some(
       (f) =>
         f.stringId === tap.stringId &&
@@ -406,6 +418,11 @@ export const App: React.FC = () => {
   }, []);
 
   const progressPct = Math.min(100, Math.round((completedCount / Math.max(1, playableCount)) * 100));
+  const lessonIndex = CURRICULUM_LESSONS.findIndex((item) => item.id === lesson.id);
+  const nextLesson =
+    lessonIndex >= 0 && lessonIndex + 1 < CURRICULUM_LESSONS.length
+      ? CURRICULUM_LESSONS[lessonIndex + 1]
+      : null;
   const activeTutorialId = tutorialOpen ? TUTORIAL_STEPS[tutorialStep]?.id : null;
 
   const closeTutorial = () => {
@@ -456,8 +473,8 @@ export const App: React.FC = () => {
         {(
           [
             ['practice', 'Aprender'],
-            ['trail', 'Trilha & Gerador'],
-            ['progress', 'Meu Progresso'],
+            ['trail', 'Trilha'],
+            ['progress', 'Progresso'],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -484,54 +501,34 @@ export const App: React.FC = () => {
             />
           )}
 
-          {showWelcome && !tutorialOpen && (
-            <section className="card welcome-banner">
-              <div>
-                <span className="eyebrow">BEM-VINDO · SEM PRESSA</span>
-                <h2>Como você quer estudar agora?</h2>
-                <p className="subtitle">
-                  A gente começa devagar, uma nota de cada vez. Escolha se está com o violino na mão ou só no celular:
-                </p>
-              </div>
-              <div className="welcome-actions">
-                <button
-                  type="button"
-                  className="btn primary"
-                  onClick={() => {
-                    void startMicrophone();
-                  }}
-                >
-                  🎻 Estou com o violino (Microfone)
-                </button>
-                <button
-                  type="button"
-                  className="btn secondary"
-                  onClick={() => {
-                    stopMicrophone();
-                    setMode('fingerboard');
-                    setShowWelcome(false);
-                  }}
-                >
-                  📱 Sem violino (Tocar na tela)
-                </button>
-              </div>
-            </section>
-          )}
-
           <section className="card score-card">
             <div className="lesson-header-simple">
               <div>
-                <span className="eyebrow">{lesson.phaseTitle}</span>
+                <span className="eyebrow">
+                  {lessonIndex >= 0
+                    ? `LIÇÃO ${lessonIndex + 1} DE ${CURRICULUM_LESSONS.length} · ${lesson.phaseTitle}`
+                    : lesson.phaseTitle}
+                </span>
                 <h1>{lesson.title}</h1>
                 <p className="subtitle">{lesson.subtitle}</p>
               </div>
-              <span className={`audio-badge source-${audioSource}`}>
-                {audioSource === 'iowa'
-                  ? '🎻 Violino real'
-                  : audioSource === 'loading'
-                    ? 'Carregando áudio…'
-                    : '🎹 Som de apoio'}
-              </span>
+              <div className="lesson-header-actions">
+                <span className={`audio-badge source-${audioSource}`}>
+                  {audioSource === 'iowa'
+                    ? '🎻 Violino real'
+                    : audioSource === 'loading'
+                      ? 'Carregando áudio…'
+                      : '🎹 Som de apoio'}
+                </span>
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={restartExercise}
+                  title="Voltar para a 1ª nota deste exercício"
+                >
+                  ↺ Recomeçar
+                </button>
+              </div>
             </div>
 
             <div className="lesson-progress-strip">
@@ -702,101 +699,149 @@ export const App: React.FC = () => {
             </details>
           </section>
 
-          {/* Apenas UMA área de resposta focada por vez para não intimidar */}
-          {mode === 'mic' && (
-            <section
-              className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
-            >
-              <div className="card-head">
-                <h2>Toque a nota verde no seu violino</h2>
-                <button
-                  type="button"
-                  className={`btn ${micActive ? 'danger' : 'primary'}`}
-                  onClick={toggleMicrophone}
-                >
-                  {micActive ? 'Desligar microfone' : 'Ligar microfone'}
+          {/* Tela de Conclusão clara quando o exercício termina, ou área de resposta ativa */}
+          {exerciseCompleted ? (
+            <section className="card completion-card" aria-live="polite">
+              <span className="eyebrow">EXERCÍCIO CONCLUÍDO ✓</span>
+              <h2>Muito bem! Você terminou este trecho.</h2>
+              <p className="subtitle">
+                Acertou <strong>{exerciseCompleted.correctCount}</strong> de{' '}
+                <strong>{exerciseCompleted.totalCount}</strong> notas ({exerciseCompleted.accuracy}% de precisão).
+              </p>
+              <div className="completion-actions">
+                {nextLesson ? (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => selectLesson(nextLesson)}
+                  >
+                    Próxima lição: {nextLesson.title} →
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn primary"
+                    onClick={() => {
+                      const generated = generateSightReadingLesson({
+                        keySignature: genKey,
+                        timeSignature: genMeter,
+                        focusStrings: genStrings,
+                        allowEighths: genEighths,
+                        maxLeapSteps: genMaxLeap,
+                        measureCount: 4,
+                      });
+                      selectLesson(generated);
+                    }}
+                  >
+                    Gerar nova leitura →
+                  </button>
+                )}
+                <button type="button" className="btn secondary" onClick={restartExercise}>
+                  ↺ Repetir este exercício
+                </button>
+                <button type="button" className="btn-link" onClick={() => setTab('trail')}>
+                  Escolher outro na Trilha
                 </button>
               </div>
-              {micError && <p className="error-text">{micError}</p>}
-              <TunerMeter
-                active={micActive}
-                reading={pitchReading}
-                targetSolfege={currentNote?.solfege}
-                centsFromTarget={centsToTarget}
-              />
-              <div className="mic-help-row">
-                <button
-                  type="button"
-                  className="btn-link"
-                  onClick={() => setShowMicHelpFingerboard((v) => !v)}
+            </section>
+          ) : (
+            <>
+              {mode === 'mic' && (
+                <section
+                  className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
                 >
-                  {showMicHelpFingerboard ? 'Esconder espelho do violino' : 'Não lembro onde pôr o dedo (ver espelho)'}
-                </button>
-              </div>
-              {showMicHelpFingerboard && (
-                <div className="mic-fingerboard-collapse">
+                  <div className="card-head">
+                    <h2>Toque a nota verde no seu violino</h2>
+                    <button
+                      type="button"
+                      className={`btn ${micActive ? 'danger' : 'primary'}`}
+                      onClick={toggleMicrophone}
+                    >
+                      {micActive ? 'Desligar microfone' : 'Ligar microfone'}
+                    </button>
+                  </div>
+                  {micError && <p className="error-text">{micError}</p>}
+                  <TunerMeter
+                    active={micActive}
+                    reading={pitchReading}
+                    targetSolfege={currentNote?.solfege}
+                    centsFromTarget={centsToTarget}
+                  />
+                  <div className="mic-help-row">
+                    <button
+                      type="button"
+                      className="btn-link"
+                      onClick={() => setShowMicHelpFingerboard((v) => !v)}
+                    >
+                      {showMicHelpFingerboard ? 'Esconder espelho do violino' : 'Não lembro onde pôr o dedo (ver espelho)'}
+                    </button>
+                  </div>
+                  {showMicHelpFingerboard && (
+                    <div className="mic-fingerboard-collapse">
+                      <ViolinFingerboard
+                        targetNote={currentNote}
+                        showGuide={true}
+                        interactive={false}
+                      />
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {mode === 'fingerboard' && (
+                <section
+                  className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
+                >
                   <ViolinFingerboard
                     targetNote={currentNote}
-                    showGuide={true}
-                    interactive={false}
+                    showGuide={state.showFingerGuides || assistedStep}
+                    interactive={true}
+                    lastFeedback={lastTapFeedback}
+                    onTapPosition={handleFingerboardTap}
                   />
-                </div>
+                </section>
               )}
-            </section>
-          )}
 
-          {mode === 'fingerboard' && (
-            <section
-              className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
-            >
-              <ViolinFingerboard
-                targetNote={currentNote}
-                showGuide={state.showFingerGuides || assistedStep}
-                interactive={true}
-                lastFeedback={lastTapFeedback}
-                onTapPosition={handleFingerboardTap}
-              />
-            </section>
-          )}
+              {mode === 'interval' && (
+                <section className="card focused-response-card">
+                  <h2>Leitura por Degraus e Saltos</h2>
+                  <p className="muted-hint">
+                    {prevPlayableNote
+                      ? `Comparando a nota anterior (${prevPlayableNote.solfege}) com a nota destacada agora:`
+                      : 'Toque a primeira nota no espelho ou avance pela partitura para comparar saltos.'}
+                  </p>
+                  <div className="interval-buttons">
+                    <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-up')}>
+                      ↑ Saltou (terça ou mais)
+                    </button>
+                    <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('step-up')}>
+                      ↗ Subiu 1 degrau
+                    </button>
+                    <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('same')}>
+                      → Mesma nota
+                    </button>
+                    <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('step-down')}>
+                      ↘ Desceu 1 degrau
+                    </button>
+                    <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-down')}>
+                      ↓ Caiu (terça ou mais)
+                    </button>
+                  </div>
+                </section>
+              )}
 
-          {mode === 'interval' && (
-            <section className="card focused-response-card">
-              <h2>Leitura por Degraus e Saltos</h2>
-              <p className="muted-hint">
-                {prevPlayableNote
-                  ? `Comparando a nota anterior (${prevPlayableNote.solfege}) com a nota destacada agora:`
-                  : 'Toque a primeira nota no espelho ou avance pela partitura para comparar saltos.'}
-              </p>
-              <div className="interval-buttons">
-                <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-up')}>
-                  ↑ Saltou (terça ou mais)
-                </button>
-                <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('step-up')}>
-                  ↗ Subiu 1 degrau
-                </button>
-                <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('same')}>
-                  → Mesma nota
-                </button>
-                <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('step-down')}>
-                  ↘ Desceu 1 degrau
-                </button>
-                <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-down')}>
-                  ↓ Caiu (terça ou mais)
-                </button>
-              </div>
-            </section>
-          )}
-
-          {mode === 'rhythm' && (
-            <section className="card focused-response-card">
-              <h2>Marcar Pulso e Ritmo</h2>
-              <p className="muted-hint">
-                Bata o botão no tempo da nota destacada ({currentItem?.event.beats ?? 1} tempo(s)).
-              </p>
-              <button type="button" className="btn primary tap-pad" onClick={handleRhythmTap}>
-                Bater Pulso / Nota
-              </button>
-            </section>
+              {mode === 'rhythm' && (
+                <section className="card focused-response-card">
+                  <h2>Marcar Pulso e Ritmo</h2>
+                  <p className="muted-hint">
+                    Bata o botão no tempo da nota destacada ({currentItem?.event.beats ?? 1} tempo(s)).
+                  </p>
+                  <button type="button" className="btn primary tap-pad" onClick={handleRhythmTap}>
+                    Bater Pulso / Nota
+                  </button>
+                </section>
+              )}
+            </>
           )}
         </main>
       )}

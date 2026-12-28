@@ -22,6 +22,7 @@ interface VexScoreProps {
   outcomes: Record<number, StepOutcome>;
   showFingers: boolean;
   showAnchorMarks: boolean;
+  compactSingleSystem?: boolean;
   onSelectNoteIndex?: (globalIndex: number) => void;
 }
 
@@ -39,6 +40,7 @@ export const VexScore: React.FC<VexScoreProps> = ({
   outcomes,
   showFingers,
   showAnchorMarks,
+  compactSingleSystem = true,
   onSelectNoteIndex,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -48,12 +50,36 @@ export const VexScore: React.FC<VexScoreProps> = ({
     if (!container) return;
     container.innerHTML = '';
 
-    const isCompact = typeof window !== 'undefined' && window.innerWidth < 540;
-    const measuresPerRow = isCompact ? 1 : 2;
-    const rows = Math.ceil(lesson.measures.length / measuresPerRow);
-    const width = isCompact ? 372 : 720;
-    const rowHeight = 148;
-    const height = Math.max(170, rows * rowHeight + 24);
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 540;
+
+    // Calcula o globalIndex inicial de cada compasso para saber qual bloco está ativo
+    const measureOffsets: number[] = [];
+    let running = 0;
+    for (const m of lesson.measures) {
+      measureOffsets.push(running);
+      running += m.events.length;
+    }
+
+    // No celular, exibe apenas 2 compassos por vez (o sistema atual) para partitura + espelho caberem juntos na tela
+    let visibleStart = 0;
+    let visibleEnd = lesson.measures.length;
+    if (compactSingleSystem && isNarrow && lesson.measures.length > 2) {
+      let activeMeasureIdx = 0;
+      for (let i = 0; i < lesson.measures.length; i++) {
+        if (activeGlobalIndex >= measureOffsets[i]) {
+          activeMeasureIdx = i;
+        }
+      }
+      visibleStart = Math.floor(activeMeasureIdx / 2) * 2;
+      visibleEnd = Math.min(lesson.measures.length, visibleStart + 2);
+    }
+
+    const visibleMeasures = lesson.measures.slice(visibleStart, visibleEnd);
+    const measuresPerRow = isNarrow ? 1 : 2;
+    const rows = Math.ceil(visibleMeasures.length / measuresPerRow);
+    const width = isNarrow ? 336 : 700;
+    const rowHeight = 134;
+    const height = Math.max(150, rows * rowHeight + 18);
 
     const renderer = new Renderer(container, Renderer.Backends.SVG);
     renderer.resize(width, height);
@@ -63,17 +89,16 @@ export const VexScore: React.FC<VexScoreProps> = ({
     const numBeats = Number(numBeatsStr);
     const beatValue = Number(beatValueStr);
 
-    let globalIdx = 0;
-
-    lesson.measures.forEach((measure, mIdx) => {
-      const row = Math.floor(mIdx / measuresPerRow);
-      const col = mIdx % measuresPerRow;
+    visibleMeasures.forEach((measure, localIdx) => {
+      const mIdx = visibleStart + localIdx;
+      const row = Math.floor(localIdx / measuresPerRow);
+      const col = localIdx % measuresPerRow;
       const isFirstInRow = col === 0;
       const isVeryFirst = mIdx === 0;
 
-      const x = isCompact ? 10 : isFirstInRow ? 16 : 372;
-      const staveWidth = isCompact ? 352 : isFirstInRow ? 356 : 332;
-      const y = 26 + row * rowHeight;
+      const x = isNarrow ? 6 : isFirstInRow ? 14 : 362;
+      const staveWidth = isNarrow ? 322 : isFirstInRow ? 348 : 324;
+      const y = 20 + row * rowHeight;
 
       const stave = new Stave(x, y, staveWidth);
       if (isFirstInRow) {
@@ -110,6 +135,7 @@ export const VexScore: React.FC<VexScoreProps> = ({
       };
 
       const keyDefaults = KEY_DEFAULT_ACCIDENTAL[lesson.keySignature];
+      let globalIdx = measureOffsets[mIdx];
 
       for (const ev of measure.events) {
         const currentGlobal = globalIdx++;
@@ -192,7 +218,7 @@ export const VexScore: React.FC<VexScoreProps> = ({
       voice.setStrict(false);
       voice.addTickables(staveNotes);
 
-      const formatWidth = Math.max(120, stave.getNoteEndX() - stave.getNoteStartX() - 18);
+      const formatWidth = Math.max(110, stave.getNoteEndX() - stave.getNoteStartX() - 14);
       new Formatter().joinVoices([voice]).format([voice], formatWidth);
       voice.draw(context, stave);
 
@@ -218,10 +244,11 @@ export const VexScore: React.FC<VexScoreProps> = ({
       svgEl.removeAttribute('width');
       svgEl.removeAttribute('height');
       svgEl.style.width = '100%';
+      svgEl.style.maxWidth = '100%';
       svgEl.style.height = 'auto';
       svgEl.style.display = 'block';
     }
-  }, [lesson, activeGlobalIndex, outcomes, showFingers, showAnchorMarks, onSelectNoteIndex]);
+  }, [lesson, activeGlobalIndex, outcomes, showFingers, showAnchorMarks, compactSingleSystem, onSelectNoteIndex]);
 
   return (
     <div
