@@ -31,11 +31,28 @@ import {
   type ViolinStringId,
 } from './core/music/theory';
 import { ViolinFingerboard, type FingerboardTap } from './ui/fingerboard/ViolinFingerboard';
+import {
+  IconBulb,
+  IconChart,
+  IconCheck,
+  IconClose,
+  IconHelp,
+  IconMic,
+  IconMoon,
+  IconPlay,
+  IconSliders,
+  IconSparkles,
+  IconStop,
+  IconSun,
+  IconTouch,
+  IconTrail,
+} from './ui/icons/Icons';
 import { VexScore, type StepOutcome } from './ui/notation/VexScore';
 import { TunerMeter } from './ui/tuner/TunerMeter';
 import { TutorialBar, TUTORIAL_STEPS } from './ui/tutorial/TutorialBar';
 
-type Tab = 'practice' | 'trail' | 'progress';
+type HomeTab = 'trail' | 'generator' | 'progress';
+type Screen = 'home' | 'session';
 type FeedbackTone = 'neutral' | 'correct' | 'wrong';
 
 export const App: React.FC = () => {
@@ -47,11 +64,25 @@ export const App: React.FC = () => {
       return 'light';
     }
   });
+
+  const [screen, setScreen] = useState<Screen>('home');
+  const [homeTab, setHomeTab] = useState<HomeTab>('trail');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [lesson, setLesson] = useState<LessonSpec>(() => {
+    const nextUnfinished = CURRICULUM_LESSONS.find((l) => !loadState().lessons[l.id]);
+    return nextUnfinished ?? CURRICULUM_LESSONS[0];
+  });
+  const [mode, setMode] = useState<PracticeMode>('fingerboard');
+  const [bpm, setBpm] = useState<number>(state.preferredBpm || CURRICULUM_LESSONS[0].defaultBpm);
+  const [cursorIndex, setCursorIndex] = useState<number>(0);
+  const [outcomes, setOutcomes] = useState<Record<number, StepOutcome>>({});
   const [exerciseCompleted, setExerciseCompleted] = useState<{
     accuracy: number;
     correctCount: number;
     totalCount: number;
   } | null>(null);
+
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('primavista-tutorial-done') !== 'true';
@@ -60,17 +91,10 @@ export const App: React.FC = () => {
     }
   });
   const [tutorialStep, setTutorialStep] = useState<number>(0);
-  const [tab, setTab] = useState<Tab>('practice');
-  const [lesson, setLesson] = useState<LessonSpec>(CURRICULUM_LESSONS[0]);
-  const [mode, setMode] = useState<PracticeMode>('fingerboard'); // Começa amigável sem pedir permissão de mic logo de cara
-  const [bpm, setBpm] = useState<number>(state.preferredBpm || CURRICULUM_LESSONS[0].defaultBpm);
-  const [cursorIndex, setCursorIndex] = useState<number>(0);
-  const [outcomes, setOutcomes] = useState<Record<number, StepOutcome>>({});
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [countInText, setCountInText] = useState<string>('');
-  const [feedbackMsg, setFeedbackMsg] = useState<string>(
-    'Olhe a nota em verde na pauta. Clique em "Ouvir" ou toque no espelho do violino abaixo.',
-  );
+  const [feedbackMsg, setFeedbackMsg] = useState<string>('Toque a nota destacada na pauta.');
   const [feedbackTone, setFeedbackTone] = useState<FeedbackTone>('neutral');
   const [assistedStep, setAssistedStep] = useState<boolean>(false);
   const [showMicHelpFingerboard, setShowMicHelpFingerboard] = useState<boolean>(false);
@@ -86,7 +110,7 @@ export const App: React.FC = () => {
     correct: boolean;
   } | null>(null);
 
-  // Gerador PrimaVista (dentro da aba Trilha/Explorar)
+  // Gerador PrimaVista
   const [genKey, setGenKey] = useState<KeySignatureId>('D');
   const [genMeter, setGenMeter] = useState<'4/4' | '3/4' | '2/4'>('4/4');
   const [genStrings, setGenStrings] = useState<ViolinStringId[]>([1, 2]);
@@ -165,7 +189,7 @@ export const App: React.FC = () => {
     stablePitchRef.current = null;
   }, []);
 
-  const selectLesson = useCallback(
+  const openLessonSession = useCallback(
     (nextLesson: LessonSpec, nextMode?: PracticeMode) => {
       stopTransport();
       setLesson(nextLesson);
@@ -177,15 +201,27 @@ export const App: React.FC = () => {
       setCursorIndex(0);
       setOutcomes({});
       setExerciseCompleted(null);
+      setSettingsOpen(false);
       setAssistedStep(false);
       setShowMicHelpFingerboard(false);
       setLastTapFeedback(null);
       setFeedbackTone('neutral');
-      setFeedbackMsg(nextLesson.goal);
-      setTab('practice');
+      setFeedbackMsg(
+        flatEvents[0]?.note
+          ? `Nota 1: ${describeStaffPosition(flatEvents[0].note)}`
+          : nextLesson.goal,
+      );
+      setScreen('session');
     },
-    [stopMicrophone, stopTransport],
+    [flatEvents, stopMicrophone, stopTransport],
   );
+
+  const exitSession = useCallback(() => {
+    stopTransport();
+    stopMicrophone();
+    setSettingsOpen(false);
+    setScreen('home');
+  }, [stopMicrophone, stopTransport]);
 
   const restartExercise = useCallback(() => {
     stopTransport();
@@ -261,7 +297,7 @@ export const App: React.FC = () => {
             stablePitchRef.current = null;
             setFeedbackTone('correct');
             setFeedbackMsg(
-              `✓ Isso! ${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
+              `${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
             );
             advanceRef.current(true, `note:${target.id}`, 'note');
           }
@@ -272,18 +308,10 @@ export const App: React.FC = () => {
       setMicActive(true);
       setMode('mic');
       setFeedbackTone('neutral');
-      setFeedbackMsg('Estou ouvindo! Toque no violino a nota destacada em verde.');
+      setFeedbackMsg('Microfone ativo. Toque a nota verde no violino.');
     } catch {
-      setMicError('Não consegui abrir seu microfone. Confira a permissão ou use o modo "Sem violino".');
+      setMicError('Não foi possível abrir o microfone. Use o Espelho na tela.');
     }
-  };
-
-  const toggleMicrophone = async () => {
-    if (micActive) {
-      stopMicrophone();
-      return;
-    }
-    await startMicrophone();
   };
 
   const handleListenScore = async (withNotes: boolean) => {
@@ -294,6 +322,7 @@ export const App: React.FC = () => {
     const beatsPerMeasure = Number(lesson.timeSignature.split('/')[0]);
     setIsPlaying(true);
     setOutcomes({});
+    setExerciseCompleted(null);
     setCursorIndex(0);
 
     await transportRef.current?.startSequence(
@@ -307,7 +336,7 @@ export const App: React.FC = () => {
         a4Hz: state.a4Hz,
       },
       {
-        onCountIn: (beat, total) => setCountInText(`Prepare-se: ${beat} de ${total}`),
+        onCountIn: (beat, total) => setCountInText(`Contagem: ${beat}/${total}`),
         onStep: (gIdx) => {
           setCountInText('');
           setCursorIndex(gIdx);
@@ -330,20 +359,18 @@ export const App: React.FC = () => {
         f.placement === tap.placement,
     );
     setLastTapFeedback({ tap, correct: isCorrect });
-    void transportRef.current?.playReferenceNote(currentNote.midi, 0.85, state.a4Hz);
+    void transportRef.current?.playReferenceNote(currentNote.midi, 0.8, state.a4Hz);
 
     if (isCorrect) {
       setFeedbackTone('correct');
-      setFeedbackMsg(
-        `✓ Acertou! ${currentNote.solfege} (${describeFingering(currentNote.fingerings[0])})`,
-      );
+      setFeedbackMsg(`${currentNote.solfege} · ${describeFingering(currentNote.fingerings[0])}`);
       advanceCursor(true, `note:${currentNote.id}`, 'note');
     } else {
       const hint = currentNote.fingerings[0]
         ? describeFingering(currentNote.fingerings[0])
         : describeStaffPosition(currentNote);
       setFeedbackTone('wrong');
-      setFeedbackMsg(`Quase! Essa nota na pauta é ${currentNote.solfege} — tente em ${hint}.`);
+      setFeedbackMsg(`Essa é ${currentNote.solfege} (${hint}).`);
       setState((prev) =>
         recordSkillAttempt(prev, `note:${currentNote.id}`, 'note', false, assistedStep),
       );
@@ -369,8 +396,8 @@ export const App: React.FC = () => {
     setFeedbackTone(ok ? 'correct' : 'wrong');
     setFeedbackMsg(
       ok
-        ? `✓ Isso mesmo! ${describeInterval(prevPlayableNote, currentNote)} → ${currentNote.solfege}.`
-        : `Olhando com calma: de ${prevPlayableNote.solfege} para ${currentNote.solfege}, ${describeInterval(prevPlayableNote, currentNote).toLowerCase()}.`,
+        ? `${describeInterval(prevPlayableNote, currentNote)} → ${currentNote.solfege}`
+        : `De ${prevPlayableNote.solfege} para ${currentNote.solfege}: ${describeInterval(prevPlayableNote, currentNote).toLowerCase()}.`,
     );
     advanceCursor(ok, `interval:${expected}`, 'interval');
   };
@@ -381,8 +408,8 @@ export const App: React.FC = () => {
     setFeedbackTone('correct');
     setFeedbackMsg(
       currentNote
-        ? `✓ Tempo marcado (${currentNote.solfege} · ${currentItem.event.beats}t).`
-        : '✓ Pausa marcada.',
+        ? `Pulso marcado (${currentNote.solfege} · ${currentItem.event.beats}t)`
+        : 'Pausa marcada',
     );
     advanceCursor(true, `rhythm:${currentItem.event.duration}`, 'rhythm');
   };
@@ -423,7 +450,6 @@ export const App: React.FC = () => {
     lessonIndex >= 0 && lessonIndex + 1 < CURRICULUM_LESSONS.length
       ? CURRICULUM_LESSONS[lessonIndex + 1]
       : null;
-  const activeTutorialId = tutorialOpen ? TUTORIAL_STEPS[tutorialStep]?.id : null;
 
   const closeTutorial = () => {
     setTutorialOpen(false);
@@ -434,288 +460,194 @@ export const App: React.FC = () => {
     }
   };
 
-  return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="clef-mark" aria-hidden="true">𝄞</span>
-          <div>
-            <strong>PrimaVista</strong>
-            <small>Violino · Sol, Ré, Lá, Mi</small>
+  if (screen === 'session') {
+    return (
+      <div className="session-shell">
+        <header className="session-topbar">
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={exitSession}
+            aria-label="Sair do exercício e voltar para a Trilha"
+          >
+            <IconClose size={20} />
+          </button>
+
+          <div className="session-progress-wrap" aria-label={`Nota ${Math.min(completedCount + 1, playableCount)} de ${playableCount}`}>
+            <div className="session-progress-track">
+              <div className="session-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+            <span className="session-progress-count">
+              {completedCount}/{playableCount}
+            </span>
           </div>
-        </div>
-        <div className="topbar-stats">
-          <span className="pill xp-pill">{state.xp} XP</span>
-          <button
-            type="button"
-            className={`pill-btn ${tutorialOpen ? 'active' : ''}`}
-            onClick={() => {
-              setTab('practice');
-              setTutorialStep(0);
-              setTutorialOpen((v) => !v);
-            }}
-            title="Abrir ou fechar o guia rápido de uso"
-          >
-            ? Guia
-          </button>
-          <button
-            type="button"
-            className="pill-btn"
-            onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
-            aria-label="Alternar tema claro ou noturno"
-          >
-            {theme === 'light' ? '🌙' : '☀️'}
-          </button>
-        </div>
-      </header>
 
-      <nav className="main-nav" aria-label="Navegação principal">
-        {(
-          [
-            ['practice', 'Aprender'],
-            ['trail', 'Trilha'],
-            ['progress', 'Progresso'],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            className={`${tab === id ? 'active' : ''} ${
-              id === 'trail' && activeTutorialId === 'trail' ? 'tutorial-focus-ring' : ''
-            }`}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      {tab === 'practice' && (
-        <main className="practice-layout">
-          {tutorialOpen && (
-            <TutorialBar
-              stepIndex={tutorialStep}
-              onPrev={() => setTutorialStep((s) => Math.max(0, s - 1))}
-              onNext={() => setTutorialStep((s) => Math.min(TUTORIAL_STEPS.length - 1, s + 1))}
-              onClose={closeTutorial}
-            />
-          )}
-
-          <section className="card score-card">
-            <div className="lesson-header-simple">
-              <div>
-                <span className="eyebrow">
-                  {lessonIndex >= 0
-                    ? `LIÇÃO ${lessonIndex + 1} DE ${CURRICULUM_LESSONS.length} · ${lesson.phaseTitle}`
-                    : lesson.phaseTitle}
-                </span>
-                <h1>{lesson.title}</h1>
-                <p className="subtitle">{lesson.subtitle}</p>
-              </div>
-              <div className="lesson-header-actions">
-                <span className={`audio-badge source-${audioSource}`}>
-                  {audioSource === 'iowa'
-                    ? '🎻 Violino real'
-                    : audioSource === 'loading'
-                      ? 'Carregando áudio…'
-                      : '🎹 Som de apoio'}
-                </span>
-                <button
-                  type="button"
-                  className="btn-link"
-                  onClick={restartExercise}
-                  title="Voltar para a 1ª nota deste exercício"
-                >
-                  ↺ Recomeçar
-                </button>
-              </div>
-            </div>
-
-            <div className="lesson-progress-strip">
-              <div className="lesson-progress-meta">
-                <span>
-                  Passo {Math.min(completedCount + 1, playableCount)} de {playableCount}
-                </span>
-                {currentNote && (
-                  <span className="current-note-pill">
-                    Nota atual: <strong>{describeStaffPosition(currentNote)}</strong>
-                  </span>
-                )}
-              </div>
-              <div className="lesson-progress-track">
-                <div className="lesson-progress-fill" style={{ width: `${progressPct}%` }} />
-              </div>
-            </div>
-
-            <div
-              className={`simple-mode-bar ${activeTutorialId === 'listen' ? 'tutorial-focus-ring' : ''}`}
-              role="group"
-              aria-label="Como responder"
+          <div className="session-top-actions">
+            <button
+              type="button"
+              className={`icon-btn ${isPlaying ? 'is-active' : ''}`}
+              onClick={() => handleListenScore(true)}
+              aria-label={isPlaying ? 'Parar áudio' : 'Ouvir exercício'}
+              title={isPlaying ? 'Parar áudio' : 'Ouvir exercício'}
             >
+              {isPlaying ? <IconStop size={18} /> : <IconPlay size={18} />}
+            </button>
+            {currentNote && !exerciseCompleted && (
               <button
                 type="button"
-                className={mode === 'fingerboard' ? 'active' : ''}
+                className="icon-btn"
                 onClick={() => {
-                  stopMicrophone();
-                  setMode('fingerboard');
+                  setAssistedStep(true);
+                  void transportRef.current?.playReferenceNote(currentNote.midi, 0.9, state.a4Hz);
+                  setFeedbackTone('neutral');
+                  setFeedbackMsg(
+                    `Dica: ${currentNote.solfege} · ${describeFingering(currentNote.fingerings[0])}`,
+                  );
                 }}
+                aria-label="Ouvir e ver dica da nota atual"
+                title="Ouvir e ver dica"
               >
-                📱 Tocar na tela
+                <IconBulb size={18} />
               </button>
-              <button
-                type="button"
-                className={mode === 'mic' ? 'active' : ''}
-                onClick={() => {
-                  setMode('mic');
-                  if (!micActive) void startMicrophone();
-                }}
-              >
-                🎻 Tocar no violino
-              </button>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => handleListenScore(true)}
-              >
-                {isPlaying ? '■ Parar som' : '▶ Ouvir exercício'}
-              </button>
-              {currentNote && (
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => {
-                    setAssistedStep(true);
-                    void transportRef.current?.playReferenceNote(currentNote.midi, 0.95, state.a4Hz);
-                    setFeedbackTone('neutral');
-                    setFeedbackMsg(
-                      `Dica: essa nota é ${currentNote.solfege} · ${describeFingering(currentNote.fingerings[0])}`,
-                    );
-                  }}
-                >
-                  💡 Ouvir e ver dica
-                </button>
-              )}
+            )}
+            <button
+              type="button"
+              className={`icon-btn ${settingsOpen ? 'is-active' : ''}`}
+              onClick={() => setSettingsOpen((v) => !v)}
+              aria-label="Ajustar velocidade e opções"
+              title="Ajustes"
+            >
+              <IconSliders size={18} />
+            </button>
+          </div>
+        </header>
+
+        {settingsOpen && (
+          <section className="card session-settings-popover">
+            <div className="settings-row-inline">
+              <strong>{lesson.title}</strong>
+              <span className={`audio-badge source-${audioSource}`}>
+                {audioSource === 'iowa' ? 'Violino real' : 'Som de apoio'}
+              </span>
             </div>
-
-            {countInText && <div className="count-in-banner">{countInText}</div>}
-
-            <div className={activeTutorialId === 'score' ? 'tutorial-focus-ring' : ''}>
-              <VexScore
-                lesson={lesson}
-                activeGlobalIndex={cursorIndex}
-                outcomes={outcomes}
-                showFingers={state.showFingerGuides || assistedStep}
-                showAnchorMarks={false}
-                onSelectNoteIndex={(gIdx) => {
-                  setCursorIndex(gIdx);
-                  const item = flatEvents[gIdx];
-                  if (item?.note) {
-                    setAssistedStep(true);
-                    void transportRef.current?.playReferenceNote(item.note.midi, 0.9, state.a4Hz);
-                    setFeedbackTone('neutral');
-                    setFeedbackMsg(
-                      `${item.note.solfege} · ${describeStaffPosition(item.note)} · ${describeFingering(item.note.fingerings[0])}`,
-                    );
-                  }
+            <label className="bpm-control">
+              <span>Velocidade: {bpm} BPM</span>
+              <input
+                type="range"
+                min={40}
+                max={120}
+                value={bpm}
+                onChange={(ev) => {
+                  const nextBpm = Number(ev.target.value);
+                  setBpm(nextBpm);
+                  setState((prev) => ({ ...prev, preferredBpm: nextBpm }));
                 }}
               />
+            </label>
+            <label className="toggle-guide">
+              <input
+                type="checkbox"
+                checked={state.showFingerGuides}
+                onChange={(ev) =>
+                  setState((prev) => ({ ...prev, showFingerGuides: ev.target.checked }))
+                }
+              />
+              Mostrar números dos dedos (0–4)
+            </label>
+            <div className="settings-chips">
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => handleListenScore(false)}
+              >
+                Só metrônomo
+              </button>
+              <button
+                type="button"
+                className={`btn secondary ${mode === 'interval' ? 'is-selected' : ''}`}
+                onClick={() => {
+                  stopMicrophone();
+                  setMode('interval');
+                  setSettingsOpen(false);
+                }}
+              >
+                Intervalos
+              </button>
+              <button
+                type="button"
+                className={`btn secondary ${mode === 'rhythm' ? 'is-selected' : ''}`}
+                onClick={() => {
+                  stopMicrophone();
+                  setMode('rhythm');
+                  setSettingsOpen(false);
+                }}
+              >
+                Só ritmo
+              </button>
+              <button type="button" className="btn secondary" onClick={toggleWakeLock}>
+                {wakeLockOn ? 'Tela acesa: ON' : 'Manter tela acesa'}
+              </button>
+              <button type="button" className="btn secondary" onClick={restartExercise}>
+                Recomeçar
+              </button>
             </div>
-
-            <div className={`live-feedback tone-${feedbackTone}`} role="status">
-              <span>{feedbackMsg}</span>
-            </div>
-
-            <details className="advanced-drawer">
-              <summary>⚙ Ajustar velocidade, ritmo e opções</summary>
-              <div className="advanced-grid">
-                <label className="bpm-control">
-                  <span>Velocidade: {bpm} BPM</span>
-                  <input
-                    type="range"
-                    min={40}
-                    max={120}
-                    value={bpm}
-                    onChange={(ev) => {
-                      const nextBpm = Number(ev.target.value);
-                      setBpm(nextBpm);
-                      setState((prev) => ({ ...prev, preferredBpm: nextBpm }));
-                    }}
-                  />
-                </label>
-
-                <label className="toggle-guide">
-                  <input
-                    type="checkbox"
-                    checked={state.showFingerGuides}
-                    onChange={(ev) =>
-                      setState((prev) => ({ ...prev, showFingerGuides: ev.target.checked }))
-                    }
-                  />
-                  Mostrar números dos dedos (0–4)
-                </label>
-
-                <div className="advanced-actions">
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => handleListenScore(false)}
-                  >
-                    ⏱ Só metrônomo
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn secondary ${mode === 'interval' ? 'is-selected' : ''}`}
-                    onClick={() => {
-                      stopMicrophone();
-                      setMode('interval');
-                    }}
-                  >
-                    Treinar intervalos
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn secondary ${mode === 'rhythm' ? 'is-selected' : ''}`}
-                    onClick={() => {
-                      stopMicrophone();
-                      setMode('rhythm');
-                    }}
-                  >
-                    Treinar só ritmo
-                  </button>
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={toggleWakeLock}
-                  >
-                    {wakeLockOn ? 'Tela sempre acesa: ON' : 'Manter tela acesa'}
-                  </button>
-                </div>
-
-                <div className="key-badge">
-                  <strong>{KEY_SIGNATURES[lesson.keySignature].label}</strong>
-                  <small>{KEY_SIGNATURES[lesson.keySignature].handPatternHint}</small>
-                </div>
-              </div>
-            </details>
+            <small className="muted-hint">
+              {KEY_SIGNATURES[lesson.keySignature].label} — {KEY_SIGNATURES[lesson.keySignature].handPatternHint}
+            </small>
           </section>
+        )}
 
-          {/* Tela de Conclusão clara quando o exercício termina, ou área de resposta ativa */}
+        <main className="session-stage">
+          <div className="session-lesson-meta">
+            <span className="session-lesson-title">{lesson.title}</span>
+            {countInText ? (
+              <span className="session-countin">{countInText}</span>
+            ) : currentNote && !exerciseCompleted ? (
+              <span className="session-pos-hint">{describeStaffPosition(currentNote)}</span>
+            ) : null}
+          </div>
+
+          <VexScore
+            lesson={lesson}
+            activeGlobalIndex={cursorIndex}
+            outcomes={outcomes}
+            showFingers={state.showFingerGuides || assistedStep}
+            showAnchorMarks={false}
+            onSelectNoteIndex={(gIdx) => {
+              setCursorIndex(gIdx);
+              const item = flatEvents[gIdx];
+              if (item?.note) {
+                setAssistedStep(true);
+                void transportRef.current?.playReferenceNote(item.note.midi, 0.9, state.a4Hz);
+                setFeedbackTone('neutral');
+                setFeedbackMsg(
+                  `${item.note.solfege} · ${describeFingering(item.note.fingerings[0])}`,
+                );
+              }
+            }}
+          />
+
+          <div className={`session-feedback tone-${feedbackTone}`} role="status">
+            <span>{feedbackMsg}</span>
+          </div>
+
           {exerciseCompleted ? (
             <section className="card completion-card" aria-live="polite">
-              <span className="eyebrow">EXERCÍCIO CONCLUÍDO ✓</span>
-              <h2>Muito bem! Você terminou este trecho.</h2>
-              <p className="subtitle">
-                Acertou <strong>{exerciseCompleted.correctCount}</strong> de{' '}
-                <strong>{exerciseCompleted.totalCount}</strong> notas ({exerciseCompleted.accuracy}% de precisão).
-              </p>
+              <div className="completion-badge">
+                <IconCheck size={20} /> Exercício concluído
+              </div>
+              <h2>
+                {exerciseCompleted.correctCount} de {exerciseCompleted.totalCount} notas (
+                {exerciseCompleted.accuracy}%)
+              </h2>
               <div className="completion-actions">
                 {nextLesson ? (
                   <button
                     type="button"
                     className="btn primary"
-                    onClick={() => selectLesson(nextLesson)}
+                    onClick={() => openLessonSession(nextLesson)}
                   >
-                    Próxima lição: {nextLesson.title} →
+                    Próxima: {nextLesson.title} →
                   </button>
                 ) : (
                   <button
@@ -730,34 +662,69 @@ export const App: React.FC = () => {
                         maxLeapSteps: genMaxLeap,
                         measureCount: 4,
                       });
-                      selectLesson(generated);
+                      openLessonSession(generated);
                     }}
                   >
                     Gerar nova leitura →
                   </button>
                 )}
-                <button type="button" className="btn secondary" onClick={restartExercise}>
-                  ↺ Repetir este exercício
-                </button>
-                <button type="button" className="btn-link" onClick={() => setTab('trail')}>
-                  Escolher outro na Trilha
-                </button>
+                <div className="completion-row-secondary">
+                  <button type="button" className="btn secondary" onClick={restartExercise}>
+                    Repetir
+                  </button>
+                  <button type="button" className="btn secondary" onClick={exitSession}>
+                    Voltar à Trilha
+                  </button>
+                </div>
               </div>
             </section>
           ) : (
-            <>
-              {mode === 'mic' && (
-                <section
-                  className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
+            <section className="session-input-area">
+              <div className="input-segmented" role="group" aria-label="Modo de resposta">
+                <button
+                  type="button"
+                  className={mode === 'fingerboard' ? 'active' : ''}
+                  onClick={() => {
+                    stopMicrophone();
+                    setMode('fingerboard');
+                  }}
                 >
+                  <IconTouch size={16} /> Espelho
+                </button>
+                <button
+                  type="button"
+                  className={mode === 'mic' ? 'active' : ''}
+                  onClick={() => {
+                    setMode('mic');
+                    if (!micActive) void startMicrophone();
+                  }}
+                >
+                  <IconMic size={16} /> Microfone
+                </button>
+              </div>
+
+              {mode === 'fingerboard' && (
+                <div className="session-fingerboard-wrap">
+                  <ViolinFingerboard
+                    targetNote={currentNote}
+                    showGuide={state.showFingerGuides || assistedStep}
+                    interactive={true}
+                    lastFeedback={lastTapFeedback}
+                    onTapPosition={handleFingerboardTap}
+                  />
+                </div>
+              )}
+
+              {mode === 'mic' && (
+                <div className="card session-mic-card">
                   <div className="card-head">
-                    <h2>Toque a nota verde no seu violino</h2>
+                    <strong>{micActive ? 'Ouvindo seu violino' : 'Microfone desligado'}</strong>
                     <button
                       type="button"
                       className={`btn ${micActive ? 'danger' : 'primary'}`}
-                      onClick={toggleMicrophone}
+                      onClick={() => (micActive ? stopMicrophone() : void startMicrophone())}
                     >
-                      {micActive ? 'Desligar microfone' : 'Ligar microfone'}
+                      {micActive ? 'Desligar' : 'Ligar'}
                     </button>
                   </div>
                   {micError && <p className="error-text">{micError}</p>}
@@ -767,52 +734,33 @@ export const App: React.FC = () => {
                     targetSolfege={currentNote?.solfege}
                     centsFromTarget={centsToTarget}
                   />
-                  <div className="mic-help-row">
-                    <button
-                      type="button"
-                      className="btn-link"
-                      onClick={() => setShowMicHelpFingerboard((v) => !v)}
-                    >
-                      {showMicHelpFingerboard ? 'Esconder espelho do violino' : 'Não lembro onde pôr o dedo (ver espelho)'}
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="btn-link"
+                    onClick={() => setShowMicHelpFingerboard((v) => !v)}
+                  >
+                    {showMicHelpFingerboard ? 'Esconder espelho' : 'Ver onde pôr o dedo'}
+                  </button>
                   {showMicHelpFingerboard && (
-                    <div className="mic-fingerboard-collapse">
-                      <ViolinFingerboard
-                        targetNote={currentNote}
-                        showGuide={true}
-                        interactive={false}
-                      />
-                    </div>
+                    <ViolinFingerboard
+                      targetNote={currentNote}
+                      showGuide={true}
+                      interactive={false}
+                    />
                   )}
-                </section>
-              )}
-
-              {mode === 'fingerboard' && (
-                <section
-                  className={`card focused-response-card ${activeTutorialId === 'respond' ? 'tutorial-focus-ring' : ''}`}
-                >
-                  <ViolinFingerboard
-                    targetNote={currentNote}
-                    showGuide={state.showFingerGuides || assistedStep}
-                    interactive={true}
-                    lastFeedback={lastTapFeedback}
-                    onTapPosition={handleFingerboardTap}
-                  />
-                </section>
+                </div>
               )}
 
               {mode === 'interval' && (
-                <section className="card focused-response-card">
-                  <h2>Leitura por Degraus e Saltos</h2>
+                <div className="card session-alt-card">
                   <p className="muted-hint">
                     {prevPlayableNote
-                      ? `Comparando a nota anterior (${prevPlayableNote.solfege}) com a nota destacada agora:`
-                      : 'Toque a primeira nota no espelho ou avance pela partitura para comparar saltos.'}
+                      ? `De ${prevPlayableNote.solfege} para a nota verde:`
+                      : 'Toque na pauta ou avance para comparar intervalos:'}
                   </p>
                   <div className="interval-buttons">
                     <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-up')}>
-                      ↑ Saltou (terça ou mais)
+                      ↑ Saltou (terça+)
                     </button>
                     <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('step-up')}>
                       ↗ Subiu 1 degrau
@@ -824,46 +772,108 @@ export const App: React.FC = () => {
                       ↘ Desceu 1 degrau
                     </button>
                     <button type="button" className="btn secondary" onClick={() => handleIntervalAnswer('leap-down')}>
-                      ↓ Caiu (terça ou mais)
+                      ↓ Caiu (terça+)
                     </button>
                   </div>
-                </section>
+                </div>
               )}
 
               {mode === 'rhythm' && (
-                <section className="card focused-response-card">
-                  <h2>Marcar Pulso e Ritmo</h2>
+                <div className="card session-alt-card">
                   <p className="muted-hint">
-                    Bata o botão no tempo da nota destacada ({currentItem?.event.beats ?? 1} tempo(s)).
+                    Marque o pulso ({currentItem?.event.beats ?? 1} tempo(s)):
                   </p>
                   <button type="button" className="btn primary tap-pad" onClick={handleRhythmTap}>
-                    Bater Pulso / Nota
+                    Bater Pulso
                   </button>
-                </section>
+                </div>
               )}
-            </>
+            </section>
           )}
         </main>
-      )}
+      </div>
+    );
+  }
 
-      {tab === 'trail' && (
-        <main className="practice-layout">
-          <section className="card">
-            <h1>Trilha Passo a Passo</h1>
-            <p className="subtitle">
-              Comece na Fase 1 e avance no seu tempo. Tudo conversa com o mesmo progresso.
-            </p>
-            <div className="trail-list">
+  return (
+    <div className="home-shell">
+      <header className="topbar">
+        <div className="brand">
+          <span className="clef-mark" aria-hidden="true">𝄞</span>
+          <div>
+            <strong>PrimaVista</strong>
+            <small>Leitura para violino</small>
+          </div>
+        </div>
+        <div className="topbar-stats">
+          <span className="pill xp-pill">{state.xp} XP</span>
+          <button
+            type="button"
+            className={`icon-btn ${tutorialOpen ? 'is-active' : ''}`}
+            onClick={() => {
+              setHomeTab('trail');
+              setTutorialStep(0);
+              setTutorialOpen((v) => !v);
+            }}
+            aria-label="Abrir guia rápido"
+            title="Guia rápido"
+          >
+            <IconHelp size={18} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'))}
+            aria-label="Alternar tema claro ou noturno"
+            title="Tema"
+          >
+            {theme === 'light' ? <IconMoon size={18} /> : <IconSun size={18} />}
+          </button>
+        </div>
+      </header>
+
+      <main className="home-content">
+        {homeTab === 'trail' && (
+          <>
+            {tutorialOpen && (
+              <TutorialBar
+                stepIndex={tutorialStep}
+                onPrev={() => setTutorialStep((s) => Math.max(0, s - 1))}
+                onNext={() => setTutorialStep((s) => Math.min(TUTORIAL_STEPS.length - 1, s + 1))}
+                onClose={closeTutorial}
+              />
+            )}
+
+            <section className="card hero-lesson-card">
+              <div className="hero-meta">
+                <span className="eyebrow">CONTINUAR ESTUDO</span>
+                <span className={`audio-badge source-${audioSource}`}>
+                  {audioSource === 'iowa' ? 'Violino real' : 'Som de apoio'}
+                </span>
+              </div>
+              <h1>{lesson.title}</h1>
+              <p className="subtitle">{lesson.subtitle}</p>
+              <button
+                type="button"
+                className="btn primary hero-cta"
+                onClick={() => openLessonSession(lesson)}
+              >
+                <IconPlay size={16} /> Praticar agora
+              </button>
+            </section>
+
+            <section className="trail-list">
               {lessonsByPhase.map(([phase, group]) => (
-                <section key={phase} className="phase-block">
+                <div key={phase} className="phase-block">
                   <h2>{group.title}</h2>
                   <div className="lesson-grid">
                     {group.items.map((item) => {
                       const prog = state.lessons[item.id];
+                      const isCurrent = item.id === lesson.id;
                       return (
                         <article
                           key={item.id}
-                          className={`lesson-tile ${item.id === lesson.id ? 'selected' : ''}`}
+                          className={`lesson-tile ${isCurrent ? 'selected' : ''}`}
                         >
                           <div className="lesson-tile-meta">
                             <span>{item.timeSignature}</span>
@@ -872,32 +882,35 @@ export const App: React.FC = () => {
                           <h3>{item.title}</h3>
                           <p>{item.subtitle}</p>
                           <div className="lesson-tile-foot">
-                            <small>
+                            <small className={prog ? 'is-done' : ''}>
                               {prog
-                                ? `Melhor: ${prog.bestAccuracy}% · ${prog.completedRuns}x`
-                                : 'Ainda não praticada'}
+                                ? `✓ Melhor: ${prog.bestAccuracy}%`
+                                : 'Novo exercício'}
                             </small>
                             <button
                               type="button"
-                              className="btn primary"
-                              onClick={() => selectLesson(item)}
+                              className={`btn ${isCurrent ? 'primary' : 'secondary'}`}
+                              onClick={() => openLessonSession(item)}
                             >
-                              Praticar
+                              {prog ? 'Rever' : 'Iniciar'}
                             </button>
                           </div>
                         </article>
                       );
                     })}
                   </div>
-                </section>
+                </div>
               ))}
-            </div>
-          </section>
+            </section>
+          </>
+        )}
 
+        {homeTab === 'generator' && (
           <section className="card generator-card">
-            <h2>Gerador de Leitura Inédita</h2>
+            <span className="eyebrow">LEITURA À PRIMEIRA VISTA</span>
+            <h1>Gerador PrimaVista</h1>
             <p className="subtitle">
-              Quando já conhecer as notas da sua fase, gere partituras novas para ler sem decorar.
+              Monte partituras inéditas dentro dos limites escolhidos para treinar leitura real sem decorar.
             </p>
             <div className="generator-form">
               <label>
@@ -967,7 +980,7 @@ export const App: React.FC = () => {
 
             <button
               type="button"
-              className="btn primary"
+              className="btn primary hero-cta"
               onClick={() => {
                 const generated = generateSightReadingLesson({
                   keySignature: genKey,
@@ -977,69 +990,95 @@ export const App: React.FC = () => {
                   maxLeapSteps: genMaxLeap,
                   measureCount: 4,
                 });
-                selectLesson(generated);
+                openLessonSession(generated);
               }}
             >
-              Gerar partitura e praticar →
+              <IconPlay size={16} /> Gerar partitura e praticar
             </button>
           </section>
-        </main>
-      )}
+        )}
 
-      {tab === 'progress' && (
-        <main className="card progress-card">
-          <h1>Seu Progresso</h1>
-          <div className="stats-row">
-            <div className="stat-box">
-              <strong>{state.totalNotesPracticed}</strong>
-              <span>Notas praticadas</span>
+        {homeTab === 'progress' && (
+          <section className="card progress-card">
+            <span className="eyebrow">SEU HISTÓRICO</span>
+            <h1>Meu Progresso</h1>
+            <div className="stats-row">
+              <div className="stat-box">
+                <strong>{state.totalNotesPracticed}</strong>
+                <span>Notas praticadas</span>
+              </div>
+              <div className="stat-box">
+                <strong>{Object.keys(state.lessons).length}</strong>
+                <span>Lições feitas</span>
+              </div>
+              <div className="stat-box">
+                <strong>{dueSkills.length}</strong>
+                <span>Para revisar</span>
+              </div>
             </div>
-            <div className="stat-box">
-              <strong>{Object.keys(state.lessons).length}</strong>
-              <span>Lições iniciadas</span>
-            </div>
-            <div className="stat-box">
-              <strong>{dueSkills.length}</strong>
-              <span>Para revisar</span>
-            </div>
-          </div>
 
-          <h2>Pontos para reforçar</h2>
-          {dueSkills.length === 0 ? (
-            <p className="muted-hint">
-              Tudo em dia por aqui! Continue na trilha quando quiser.
+            <h2>Pontos para reforçar</h2>
+            {dueSkills.length === 0 ? (
+              <p className="muted-hint">Tudo em dia por aqui. Continue na Trilha quando quiser.</p>
+            ) : (
+              <ul className="skill-list">
+                {dueSkills.slice(0, 8).map((sk) => (
+                  <li key={sk.key}>
+                    <span>{sk.key}</span>
+                    <span>Domínio: {sk.mastery}%</span>
+                    <span>
+                      Sem apoio: {sk.independentCorrect}/{sk.attempts}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <p className="credits-note">
+              Áudio real de violino: University of Iowa Electronic Music Studios (Leonid Iogansen).
             </p>
-          ) : (
-            <ul className="skill-list">
-              {dueSkills.slice(0, 8).map((sk) => (
-                <li key={sk.key}>
-                  <span>{sk.key}</span>
-                  <span>Domínio: {sk.mastery}%</span>
-                  <span>
-                    Sem apoio: {sk.independentCorrect}/{sk.attempts}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
 
-          <p className="credits-note">
-            Áudio real de violino: University of Iowa Electronic Music Studios (Leonid Iogansen).
-          </p>
+            <button
+              type="button"
+              className="btn danger"
+              onClick={() => {
+                if (window.confirm('Zerar todo o progresso salvo neste aparelho?')) {
+                  setState(createInitialState());
+                }
+              }}
+            >
+              Zerar progresso local
+            </button>
+          </section>
+        )}
+      </main>
 
-          <button
-            type="button"
-            className="btn danger"
-            onClick={() => {
-              if (window.confirm('Zerar todo o progresso salvo neste aparelho?')) {
-                setState(createInitialState());
-              }
-            }}
-          >
-            Zerar progresso local
-          </button>
-        </main>
-      )}
+      <nav className="bottom-nav" aria-label="Navegação principal">
+        <button
+          type="button"
+          className={homeTab === 'trail' ? 'active' : ''}
+          onClick={() => setHomeTab('trail')}
+        >
+          <IconTrail size={20} />
+          <span>Trilha</span>
+        </button>
+        <button
+          type="button"
+          className={homeTab === 'generator' ? 'active' : ''}
+          onClick={() => setHomeTab('generator')}
+        >
+          <IconSparkles size={20} />
+          <span>Gerador</span>
+        </button>
+        <button
+          type="button"
+          className={homeTab === 'progress' ? 'active' : ''}
+          onClick={() => setHomeTab('progress')}
+        >
+          <IconChart size={20} />
+          <span>Progresso</span>
+        </button>
+      </nav>
     </div>
   );
 };
