@@ -433,7 +433,7 @@ body {
 
 .input-segmented {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   background: var(--surface-alt);
   border: 1px solid var(--border);
   border-radius: 12px;

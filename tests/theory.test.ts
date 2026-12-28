@@ -63,11 +63,20 @@ describe('Teoria e digitação do violino em 1ª posição', () => {
     expect(describeInterval(re4, fas4)).toBe('Subiu uma terça (pulou uma linha/espaço)');
   });
 
-  it('reconhece afinação dentro da tolerância sem depender de cifras na UI', () => {
+  it('reconhece afinação dentro da tolerância e aceita qualquer oitava no solfejo', () => {
     const match = matchViolinPitch(442, 69, 35, 440);
     expect(match.matched).toBe(true);
     expect(match.reading.note?.solfege).toBe('Lá');
     expect(frequencyToPitchReading(293.66).note?.id).toBe('re4');
+
+    // Voz cantando Mi4 (329.63 Hz) ou Ré3 (146.83 Hz) para alvo Mi5 (MIDI 76) / Ré4 (MIDI 62)
+    const solfegeMi = matchViolinPitch(329.63, 76, 45, 440, true);
+    expect(solfegeMi.matched).toBe(true);
+    expect(solfegeMi.reading.solfegeName).toBe('Mi');
+
+    const solfegeReGrave = matchViolinPitch(146.83, 62, 45, 440, true);
+    expect(solfegeReGrave.matched).toBe(true);
+    expect(solfegeReGrave.reading.solfegeName).toBe('Ré');
     expect(FIRST_POSITION_NOTES.length).toBeGreaterThan(20);
   });
 });

@@ -46,6 +46,7 @@ import {
   IconSun,
   IconTouch,
   IconTrail,
+  IconVoice,
 } from './ui/icons/Icons';
 import { VexScore, type StepOutcome } from './ui/notation/VexScore';
 import { TunerMeter } from './ui/tuner/TunerMeter';
@@ -280,46 +281,75 @@ export const App: React.FC = () => {
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
-  const startMicrophone = async () => {
+  const startMicrophone = async (targetMode: 'mic' | 'solfege' = 'mic') => {
     setMicError(null);
-    try {
-      await micTrackerRef.current?.start((detected) => {
-        if (!detected) {
-          setPitchReading(null);
-          setCentsToTarget(null);
-          stablePitchRef.current = null;
-          return;
-        }
-        const target = currentNoteRef.current;
-        if (!target) return;
+    const minFreqHz = targetMode === 'solfege' ? 85 : 180;
+    micTrackerRef.current?.setMinFreqHz(minFreqHz);
 
-        const match = matchViolinPitch(detected.frequencyHz, target.midi, 35, state.a4Hz);
-        setPitchReading(match.reading);
-        setCentsToTarget(match.centsFromTarget);
-
-        if (modeRef.current !== 'mic') return;
-
-        if (match.matched && detected.confidence > 0.72) {
-          const now = performance.now();
-          const st = stablePitchRef.current;
-          if (!st || st.midi !== target.midi) {
-            stablePitchRef.current = { midi: target.midi, since: now };
-          } else if (now - st.since >= 95) {
-            stablePitchRef.current = null;
-            setFeedbackTone('correct');
-            setFeedbackMsg(
-              `${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
-            );
-            advanceRef.current(true, `note:${target.id}`, 'note');
-          }
-        } else {
-          stablePitchRef.current = null;
-        }
-      });
-      setMicActive(true);
-      setMode('mic');
+    if (micActive) {
+      setMode(targetMode);
       setFeedbackTone('neutral');
-      setFeedbackMsg('Microfone ativo. Toque a nota verde no violino.');
+      setFeedbackMsg(
+        targetMode === 'solfege'
+          ? 'Solfejo ativo: cante a nota verde em qualquer oitava.'
+          : 'Microfone ativo: toque a nota verde no violino.',
+      );
+      return;
+    }
+
+    try {
+      await micTrackerRef.current?.start(
+        (detected) => {
+          if (!detected) {
+            setPitchReading(null);
+            setCentsToTarget(null);
+            stablePitchRef.current = null;
+            return;
+          }
+          const target = currentNoteRef.current;
+          if (!target) return;
+
+          const activeMode = modeRef.current;
+          const isSolfege = activeMode === 'solfege';
+          const match = matchViolinPitch(
+            detected.frequencyHz,
+            target.midi,
+            isSolfege ? 45 : 35,
+            state.a4Hz,
+            isSolfege,
+          );
+          setPitchReading(match.reading);
+          setCentsToTarget(match.centsFromTarget);
+
+          if (activeMode !== 'mic' && activeMode !== 'solfege') return;
+
+          if (match.matched && detected.confidence > 0.72) {
+            const now = performance.now();
+            const st = stablePitchRef.current;
+            if (!st || st.midi !== target.midi) {
+              stablePitchRef.current = { midi: target.midi, since: now };
+            } else if (now - st.since >= 95) {
+              stablePitchRef.current = null;
+              setFeedbackTone('correct');
+              setFeedbackMsg(
+                `${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
+              );
+              advanceRef.current(true, `note:${target.id}`, 'note');
+            }
+          } else {
+            stablePitchRef.current = null;
+          }
+        },
+        { minFreqHz },
+      );
+      setMicActive(true);
+      setMode(targetMode);
+      setFeedbackTone('neutral');
+      setFeedbackMsg(
+        targetMode === 'solfege'
+          ? 'Solfejo ativo: cante a nota verde em qualquer oitava.'
+          : 'Microfone ativo: toque a nota verde no violino.',
+      );
     } catch {
       setMicError('Não foi possível abrir o microfone. Use o Espelho na tela.');
     }
@@ -731,11 +761,19 @@ export const App: React.FC = () => {
                   type="button"
                   className={mode === 'mic' ? 'active' : ''}
                   onClick={() => {
-                    setMode('mic');
-                    if (!micActive) void startMicrophone();
+                    void startMicrophone('mic');
                   }}
                 >
-                  <IconMic size={16} /> Microfone
+                  <IconMic size={16} /> Violino
+                </button>
+                <button
+                  type="button"
+                  className={mode === 'solfege' ? 'active' : ''}
+                  onClick={() => {
+                    void startMicrophone('solfege');
+                  }}
+                >
+                  <IconVoice size={16} /> Solfejo
                 </button>
               </div>
 
@@ -751,14 +789,20 @@ export const App: React.FC = () => {
                 </div>
               )}
 
-              {mode === 'mic' && (
+              {(mode === 'mic' || mode === 'solfege') && (
                 <div className="card session-mic-card">
                   <div className="card-head">
-                    <strong>{micActive ? 'Ouvindo seu violino' : 'Microfone desligado'}</strong>
+                    <strong>
+                      {!micActive
+                        ? 'Microfone desligado'
+                        : mode === 'solfege'
+                          ? 'Ouvindo sua voz (qualquer oitava)'
+                          : 'Ouvindo seu violino'}
+                    </strong>
                     <button
                       type="button"
                       className={`btn ${micActive ? 'danger' : 'primary'}`}
-                      onClick={() => (micActive ? stopMicrophone() : void startMicrophone())}
+                      onClick={() => (micActive ? stopMicrophone() : void startMicrophone(mode))}
                     >
                       {micActive ? 'Desligar' : 'Ligar'}
                     </button>
@@ -769,6 +813,11 @@ export const App: React.FC = () => {
                     reading={pitchReading}
                     targetSolfege={currentNote?.solfege}
                     centsFromTarget={centsToTarget}
+                    promptText={
+                      mode === 'solfege'
+                        ? 'Cante (solfeje) a nota destacada…'
+                        : 'Toque uma nota no violino…'
+                    }
                   />
                   <button
                     type="button"

@@ -275,10 +275,26 @@ export function midiToFrequency(midi: number, a4Hz = 440): number {
   return a4Hz * Math.pow(2, (midi - 69) / 12);
 }
 
+const CHROMATIC_SOLFEGE = [
+  'Dó',
+  'Dó♯',
+  'Ré',
+  'Mib',
+  'Mi',
+  'Fá',
+  'Fá♯',
+  'Sol',
+  'Sol♯',
+  'Lá',
+  'Sib',
+  'Si',
+] as const;
+
 export interface PitchReading {
   frequencyHz: number;
   nearestMidi: number;
   centsOff: number; // -50 .. +50 em relação à nota mais próxima
+  solfegeName: string;
   note: NoteSpec | undefined;
 }
 
@@ -286,11 +302,14 @@ export function frequencyToPitchReading(frequencyHz: number, a4Hz = 440): PitchR
   const exactMidi = 69 + 12 * Math.log2(frequencyHz / a4Hz);
   const nearestMidi = Math.round(exactMidi);
   const centsOff = Math.round((exactMidi - nearestMidi) * 100);
+  const pc = ((nearestMidi % 12) + 12) % 12;
+  const note = getNoteByMidi(nearestMidi);
   return {
     frequencyHz,
     nearestMidi,
     centsOff,
-    note: getNoteByMidi(nearestMidi),
+    solfegeName: note?.solfege ?? CHROMATIC_SOLFEGE[pc],
+    note,
   };
 }
 
@@ -299,10 +318,19 @@ export function matchViolinPitch(
   targetMidi: number,
   toleranceCents = 35,
   a4Hz = 440,
+  anyOctave = false,
 ): { matched: boolean; centsFromTarget: number; reading: PitchReading } {
-  const targetFreq = midiToFrequency(targetMidi, a4Hz);
-  const centsFromTarget = Math.round(1200 * Math.log2(frequencyHz / targetFreq));
   const reading = frequencyToPitchReading(frequencyHz, a4Hz);
+  let effectiveTargetMidi = targetMidi;
+
+  if (anyOctave) {
+    const exactMidi = 69 + 12 * Math.log2(frequencyHz / a4Hz);
+    const octaveShift = Math.round((exactMidi - targetMidi) / 12);
+    effectiveTargetMidi = targetMidi + octaveShift * 12;
+  }
+
+  const targetFreq = midiToFrequency(effectiveTargetMidi, a4Hz);
+  const centsFromTarget = Math.round(1200 * Math.log2(frequencyHz / targetFreq));
   return {
     matched: Math.abs(centsFromTarget) <= toleranceCents,
     centsFromTarget,

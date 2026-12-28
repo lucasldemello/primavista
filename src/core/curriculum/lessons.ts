@@ -10,7 +10,7 @@ export type DurationCode = 'q' | 'h' | 'hd' | '8' | 'qr'; // semínima, mínima,
 
 export type BowDirection = 'down' | 'up';
 
-export type PracticeMode = 'mic' | 'fingerboard' | 'rhythm' | 'interval';
+export type PracticeMode = 'mic' | 'solfege' | 'fingerboard' | 'rhythm' | 'interval';
 
 export interface ScoreEvent {
   noteId: string | null; // null quando for pausa

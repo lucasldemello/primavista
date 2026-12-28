@@ -105,8 +105,20 @@ export class MicrophonePitchTracker {
   private rafId: number | null = null;
   private buffer: Float32Array<ArrayBuffer> = new Float32Array(2048);
 
-  async start(onPitch: (pitch: DetectedPitch | null) => void): Promise<void> {
+  private minFreqHz = 180;
+
+  setMinFreqHz(minFreqHz: number): void {
+    this.minFreqHz = minFreqHz;
+  }
+
+  async start(
+    onPitch: (pitch: DetectedPitch | null) => void,
+    options?: { minFreqHz?: number },
+  ): Promise<void> {
     this.stop();
+    if (options?.minFreqHz) {
+      this.minFreqHz = options.minFreqHz;
+    }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
@@ -131,6 +143,7 @@ export class MicrophonePitchTracker {
       this.analyser.getFloatTimeDomainData(this.buffer);
       const result = detectPitchYIN(this.buffer, {
         sampleRate: this.ctx.sampleRate,
+        minFreqHz: this.minFreqHz,
       });
       onPitch(result);
       this.rafId = requestAnimationFrame(tick);

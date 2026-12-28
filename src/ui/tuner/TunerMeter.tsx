@@ -6,6 +6,7 @@ interface TunerMeterProps {
   reading: PitchReading | null;
   targetSolfege?: string;
   centsFromTarget?: number | null;
+  promptText?: string;
 }
 
 export const TunerMeter: React.FC<TunerMeterProps> = ({
@@ -13,6 +14,7 @@ export const TunerMeter: React.FC<TunerMeterProps> = ({
   reading,
   targetSolfege,
   centsFromTarget,
+  promptText = 'Toque uma nota no violino…',
 }) => {
   const clamped = Math.max(-50, Math.min(50, centsFromTarget ?? reading?.centsOff ?? 0));
   const needlePercent = 50 + clamped; // 0% (-50c) .. 100% (+50c)
@@ -24,11 +26,9 @@ export const TunerMeter: React.FC<TunerMeterProps> = ({
         <span className="tuner-detected">
           {!active
             ? 'Microfone desligado'
-            : reading?.note
-              ? `Ouvindo: ${reading.note.solfege}`
-              : reading
-                ? `Ouvindo: ${Math.round(reading.frequencyHz)} Hz`
-                : 'Toque uma nota no violino…'}
+            : reading
+              ? `Ouvindo: ${reading.solfegeName}`
+              : promptText}
         </span>
         {targetSolfege && <span className="tuner-target">Alvo: {targetSolfege}</span>}
       </div>

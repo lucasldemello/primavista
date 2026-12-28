@@ -25,6 +25,16 @@ describe('Detector de Pitch YIN para Violino', () => {
     }
   });
 
+  it('identifica voz grave no modo solfejo quando minFreqHz = 85', () => {
+    const sampleRate = 44100;
+    for (const voiceFreq of [110, 146.83, 220]) {
+      const wave = makeViolinLikeWave(voiceFreq, sampleRate);
+      const detected = detectPitchYIN(wave, { sampleRate, minFreqHz: 85 });
+      expect(detected).not.toBeNull();
+      expect(Math.abs(detected!.frequencyHz - voiceFreq)).toBeLessThan(2.5);
+    }
+  });
+
   it('ignora silêncio abaixo do threshold RMS', () => {
     const silence = new Float32Array(4096);
     expect(detectPitchYIN(silence, { sampleRate: 44100 })).toBeNull();
