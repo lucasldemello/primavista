@@ -3,6 +3,7 @@ import {
   describeFingering,
   describeInterval,
   describeStaffPosition,
+  findClosestViolinString,
   FIRST_POSITION_NOTES,
   frequencyToPitchReading,
   getNoteById,
@@ -77,6 +78,14 @@ describe('Teoria e digitação do violino em 1ª posição', () => {
     const solfegeReGrave = matchViolinPitch(146.83, 62, 45, 440, true);
     expect(solfegeReGrave.matched).toBe(true);
     expect(solfegeReGrave.reading.solfegeName).toBe('Ré');
+
+    const closestA = findClosestViolinString(442, 442);
+    expect(closestA.stringInfo.name).toBe('Lá');
+    expect(closestA.centsOff).toBe(0);
+
+    const closestG = findClosestViolinString(196, 440);
+    expect(closestG.stringInfo.name).toBe('Sol');
+    expect(Math.abs(closestG.centsOff)).toBeLessThanOrEqual(1);
     expect(FIRST_POSITION_NOTES.length).toBeGreaterThan(20);
   });
 });

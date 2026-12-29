@@ -131,3 +131,11 @@ export const IconVoice: React.FC<IconProps> = ({ size = 18 }) => (
     <path d="M22 10v3" />
   </svg>
 );
+
+export const IconTuner: React.FC<IconProps> = ({ size = 20 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 14l4-4" />
+    <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+    <circle cx="12" cy="14" r="1.5" />
+  </svg>
+);

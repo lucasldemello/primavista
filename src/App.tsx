@@ -46,13 +46,15 @@ import {
   IconSun,
   IconTouch,
   IconTrail,
+  IconTuner,
   IconVoice,
 } from './ui/icons/Icons';
 import { VexScore, type StepOutcome } from './ui/notation/VexScore';
+import { TunerAndMetronome } from './ui/tools/TunerAndMetronome';
 import { TunerMeter } from './ui/tuner/TunerMeter';
 import { TutorialBar, TUTORIAL_STEPS } from './ui/tutorial/TutorialBar';
 
-type HomeTab = 'trail' | 'generator' | 'progress';
+type HomeTab = 'trail' | 'generator' | 'tools' | 'progress';
 type Screen = 'home' | 'session';
 type FeedbackTone = 'neutral' | 'correct' | 'wrong';
 
@@ -1187,6 +1189,16 @@ export const App: React.FC = () => {
           </section>
         )}
 
+        {homeTab === 'tools' && (
+          <TunerAndMetronome
+            a4Hz={state.a4Hz}
+            defaultBpm={state.preferredBpm || 72}
+            onChangeA4={(hz) => setState((prev) => ({ ...prev, a4Hz: hz }))}
+            onChangeBpm={(nextBpm) => setState((prev) => ({ ...prev, preferredBpm: nextBpm }))}
+            transport={transportRef.current}
+          />
+        )}
+
         {homeTab === 'progress' && (
           <section className="card progress-card">
             <span className="eyebrow">SEU HISTÓRICO</span>
@@ -1258,6 +1270,14 @@ export const App: React.FC = () => {
         >
           <IconSparkles size={20} />
           <span>Gerador</span>
+        </button>
+        <button
+          type="button"
+          className={homeTab === 'tools' ? 'active' : ''}
+          onClick={() => setHomeTab('tools')}
+        >
+          <IconTuner size={20} />
+          <span>Afinador</span>
         </button>
         <button
           type="button"

@@ -30,6 +30,7 @@ export class AudioTransport {
   private ctx: AudioContext | null = null;
   private timerId: number | null = null;
   private running = false;
+  private runId = 0;
 
   private manifest: Record<string, ManifestEntry> | null = null;
   private manifestPromise: Promise<Record<string, ManifestEntry> | null> | null = null;
@@ -239,10 +240,58 @@ export class AudioTransport {
 
   stop(): void {
     this.running = false;
+    this.runId++;
     if (this.timerId !== null) {
       window.clearInterval(this.timerId);
       this.timerId = null;
     }
+  }
+
+  async startMetronome(
+    bpm: number,
+    beatsPerMeasure: number,
+    onBeat: (beatIndex: number) => void,
+    subdivision: 1 | 2 = 1,
+  ): Promise<void> {
+    this.stop();
+    const currentRunId = this.runId;
+    const ctx = this.ensureContext();
+    await ctx.resume();
+
+    this.running = true;
+    const secPerSub = 60 / (bpm * subdivision);
+    const lookaheadSec = 0.12;
+    let nextTime = ctx.currentTime + 0.04;
+    let subCount = 0;
+
+    const tick = () => {
+      if (!this.running || this.runId !== currentRunId) return;
+      const horizon = ctx.currentTime + lookaheadSec;
+      while (nextTime < horizon) {
+        const isMainBeat = subCount % subdivision === 0;
+        const mainBeatIndex = Math.floor(subCount / subdivision);
+        const beatInBar = beatsPerMeasure > 0 ? mainBeatIndex % beatsPerMeasure : 0;
+
+        if (isMainBeat) {
+          const isAccent = beatsPerMeasure > 1 && beatInBar === 0;
+          this.scheduleClick(ctx, nextTime, isAccent);
+
+          const delayMs = Math.max(0, (nextTime - ctx.currentTime) * 1000);
+          const reportedBeat = beatInBar;
+          window.setTimeout(() => {
+            if (this.running && this.runId === currentRunId) onBeat(reportedBeat);
+          }, delayMs);
+        } else {
+          this.scheduleSubClick(ctx, nextTime);
+        }
+
+        subCount++;
+        nextTime += secPerSub;
+      }
+    };
+
+    tick();
+    this.timerId = window.setInterval(tick, 25);
   }
 
   private scheduleNote(
@@ -290,6 +339,20 @@ export class AudioTransport {
     gain.connect(ctx.destination);
     osc.start(atTime);
     osc.stop(atTime + 0.055);
+  }
+
+  private scheduleSubClick(ctx: AudioContext, atTime: number): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(560, atTime);
+    gain.gain.setValueAtTime(0.001, atTime);
+    gain.gain.linearRampToValueAtTime(0.06, atTime + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.001, atTime + 0.035);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(atTime);
+    osc.stop(atTime + 0.04);
   }
 
   private scheduleWarmBowedSynth(

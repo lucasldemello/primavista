@@ -337,3 +337,22 @@ export function matchViolinPitch(
     reading,
   };
 }
+
+export function findClosestViolinString(
+  frequencyHz: number,
+  a4Hz = 440,
+): { stringInfo: ViolinStringInfo; centsOff: number } {
+  let best = VIOLIN_STRINGS[0];
+  let bestCents = Infinity;
+
+  for (const s of VIOLIN_STRINGS) {
+    const targetFreq = midiToFrequency(s.openMidi, a4Hz);
+    const cents = Math.round(1200 * Math.log2(frequencyHz / targetFreq));
+    if (Math.abs(cents) < Math.abs(bestCents)) {
+      best = s;
+      bestCents = cents;
+    }
+  }
+
+  return { stringInfo: best, centsOff: bestCents };
+}
