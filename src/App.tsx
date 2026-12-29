@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MicrophonePitchTracker } from './audio/pitchDetector';
+import { MicrophonePitchTracker, PitchNoteGate } from './audio/pitchDetector';
 import { AudioTransport, type AudioSourceKind } from './audio/scheduler';
 import {
   CURRICULUM_LESSONS,
@@ -106,6 +106,8 @@ export const App: React.FC = () => {
   const [micError, setMicError] = useState<string | null>(null);
   const [pitchReading, setPitchReading] = useState<PitchReading | null>(null);
   const [centsToTarget, setCentsToTarget] = useState<number | null>(null);
+  const [holdProgress, setHoldProgress] = useState<number>(0);
+  const [reattackPending, setReattackPending] = useState<boolean>(false);
   const [lastTapFeedback, setLastTapFeedback] = useState<{
     tap: FingerboardTap;
     correct: boolean;
@@ -124,7 +126,8 @@ export const App: React.FC = () => {
 
   const transportRef = useRef<AudioTransport | null>(null);
   const micTrackerRef = useRef<MicrophonePitchTracker | null>(null);
-  const stablePitchRef = useRef<{ midi: number; since: number } | null>(null);
+  const pitchGateRef = useRef<PitchNoteGate>(new PitchNoteGate());
+  const playbackMuteUntilRef = useRef<number>(0);
   const hadMistakeOnCurrentRef = useRef<boolean>(false);
   const tapTimerRef = useRef<number | null>(null);
 
@@ -192,10 +195,17 @@ export const App: React.FC = () => {
 
   const stopMicrophone = useCallback(() => {
     micTrackerRef.current?.stop();
+    pitchGateRef.current.reset();
     setMicActive(false);
     setPitchReading(null);
     setCentsToTarget(null);
-    stablePitchRef.current = null;
+    setHoldProgress(0);
+    setReattackPending(false);
+    if (wakeLockRef.current) {
+      void wakeLockRef.current.release();
+      wakeLockRef.current = null;
+      setWakeLockOn(false);
+    }
   }, []);
 
   const openLessonSession = useCallback(
@@ -203,7 +213,7 @@ export const App: React.FC = () => {
       stopTransport();
       setLesson(nextLesson);
       if (nextMode) {
-        if (nextMode !== 'mic') stopMicrophone();
+        if (nextMode !== 'mic' && nextMode !== 'solfege') stopMicrophone();
         setMode(nextMode);
       }
       setBpm(nextLesson.defaultBpm);
@@ -213,17 +223,17 @@ export const App: React.FC = () => {
       setSettingsOpen(false);
       setAssistedStep(false);
       hadMistakeOnCurrentRef.current = false;
+      pitchGateRef.current.reset();
       setShowMicHelpFingerboard(false);
       setLastTapFeedback(null);
       setFeedbackTone('neutral');
+      const firstNote = flattenPlayableEvents(nextLesson)[0]?.note;
       setFeedbackMsg(
-        flatEvents[0]?.note
-          ? `Nota 1: ${describeStaffPosition(flatEvents[0].note)}`
-          : nextLesson.goal,
+        firstNote ? `Nota 1: ${describeStaffPosition(firstNote)}` : nextLesson.goal,
       );
       setScreen('session');
     },
-    [flatEvents, stopMicrophone, stopTransport],
+    [stopMicrophone, stopTransport],
   );
 
   const exitSession = useCallback(() => {
@@ -281,17 +291,33 @@ export const App: React.FC = () => {
   const modeRef = useRef(mode);
   modeRef.current = mode;
 
+  const playTargetReference = useCallback(
+    (note: NoteSpec, asVoice: boolean) => {
+      const midiToPlay = asVoice && note.midi >= 69 ? note.midi - 12 : note.midi;
+      playbackMuteUntilRef.current = performance.now() + 900;
+      void transportRef.current?.playReferenceNote(midiToPlay, 0.9, state.a4Hz);
+    },
+    [state.a4Hz],
+  );
+
   const startMicrophone = async (targetMode: 'mic' | 'solfege' = 'mic') => {
     setMicError(null);
-    const minFreqHz = targetMode === 'solfege' ? 85 : 180;
-    micTrackerRef.current?.setMinFreqHz(minFreqHz);
+    const profile = targetMode === 'solfege' ? 'voice' : 'violin';
+    micTrackerRef.current?.setProfile(profile);
+    pitchGateRef.current.reset();
+    setHoldProgress(0);
+    setReattackPending(false);
+
+    if (targetMode === 'solfege' && currentNoteRef.current) {
+      playTargetReference(currentNoteRef.current, true);
+    }
 
     if (micActive) {
       setMode(targetMode);
       setFeedbackTone('neutral');
       setFeedbackMsg(
         targetMode === 'solfege'
-          ? 'Solfejo ativo: cante a nota verde em qualquer oitava.'
+          ? 'Solfejo ativo: cante em "Lá" ou "Hummm" (qualquer oitava).'
           : 'Microfone ativo: toque a nota verde no violino.',
       );
       return;
@@ -300,13 +326,28 @@ export const App: React.FC = () => {
     try {
       await micTrackerRef.current?.start(
         (detected) => {
+          const target = currentNoteRef.current;
+          const nowMs = performance.now();
+          if (nowMs < playbackMuteUntilRef.current) {
+            return;
+          }
           if (!detected) {
             setPitchReading(null);
             setCentsToTarget(null);
-            stablePitchRef.current = null;
+            setHoldProgress(0);
+            setReattackPending(false);
+            if (target) {
+              pitchGateRef.current.evaluate({
+                nowMs,
+                targetMidi: target.midi,
+                matched: false,
+                confidence: 0,
+                rms: 0,
+                minConfidence: 1,
+              });
+            }
             return;
           }
-          const target = currentNoteRef.current;
           if (!target) return;
 
           const activeMode = modeRef.current;
@@ -314,7 +355,7 @@ export const App: React.FC = () => {
           const match = matchViolinPitch(
             detected.frequencyHz,
             target.midi,
-            isSolfege ? 45 : 35,
+            isSolfege ? 65 : 35,
             state.a4Hz,
             isSolfege,
           );
@@ -323,31 +364,61 @@ export const App: React.FC = () => {
 
           if (activeMode !== 'mic' && activeMode !== 'solfege') return;
 
-          if (match.matched && detected.confidence > 0.72) {
-            const now = performance.now();
-            const st = stablePitchRef.current;
-            if (!st || st.midi !== target.midi) {
-              stablePitchRef.current = { midi: target.midi, since: now };
-            } else if (now - st.since >= 95) {
-              stablePitchRef.current = null;
-              setFeedbackTone('correct');
-              setFeedbackMsg(
-                `${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
-              );
-              advanceRef.current(true, `note:${target.id}`, 'note');
-            }
-          } else {
-            stablePitchRef.current = null;
+          const gate = pitchGateRef.current.evaluate({
+            nowMs,
+            targetMidi: target.midi,
+            matched: match.matched,
+            confidence: detected.confidence,
+            rms: detected.rms,
+            minConfidence: isSolfege ? 0.55 : 0.68,
+            holdMs: 110,
+          });
+
+          setHoldProgress(gate.holdProgress);
+          setReattackPending(gate.status === 'wait-reattack');
+
+          if (gate.status === 'accept') {
+            setHoldProgress(0);
+            setReattackPending(false);
+            setFeedbackTone('correct');
+            setFeedbackMsg(
+              `${target.solfege} afinado (${match.centsFromTarget > 0 ? '+' : ''}${match.centsFromTarget} cents)`,
+            );
+            advanceRef.current(true, `note:${target.id}`, 'note');
+          } else if (gate.status === 'wait-reattack') {
+            setFeedbackTone('neutral');
+            setFeedbackMsg(
+              isSolfege
+                ? `Separe a próxima nota (${target.solfege})…`
+                : `Troque o arco para o próximo ${target.solfege}…`,
+            );
+          } else if (gate.status === 'wrong-note') {
+            setFeedbackTone('wrong');
+            setFeedbackMsg(
+              isSolfege
+                ? `Ouvindo ${match.reading.solfegeName} — cante mais ${match.centsFromTarget < 0 ? 'agudo ↑' : 'grave ↓'} para ${target.solfege}.`
+                : `Ouvindo ${match.reading.solfegeName} — para ${target.solfege}, tente ${describeFingering(target.fingerings[0])}.`,
+            );
           }
         },
-        { minFreqHz },
+        { profile },
       );
+
+      if (!wakeLockOn && 'wakeLock' in navigator) {
+        try {
+          wakeLockRef.current = await navigator.wakeLock.request('screen');
+          setWakeLockOn(true);
+        } catch {
+          // ignora se o dispositivo bloquear wakeLock
+        }
+      }
+
       setMicActive(true);
       setMode(targetMode);
       setFeedbackTone('neutral');
       setFeedbackMsg(
         targetMode === 'solfege'
-          ? 'Solfejo ativo: cante a nota verde em qualquer oitava.'
+          ? 'Solfejo ativo: cante em "Lá" ou "Hummm" (qualquer oitava).'
           : 'Microfone ativo: toque a nota verde no violino.',
       );
     } catch {
@@ -813,19 +884,52 @@ export const App: React.FC = () => {
                     reading={pitchReading}
                     targetSolfege={currentNote?.solfege}
                     centsFromTarget={centsToTarget}
+                    toleranceCents={mode === 'solfege' ? 65 : 35}
+                    holdProgress={holdProgress}
+                    reattackPending={reattackPending}
+                    reattackLabel={
+                      mode === 'solfege'
+                        ? '↺ Separe a próxima nota'
+                        : '↺ Troque o arco para a próxima nota'
+                    }
                     promptText={
                       mode === 'solfege'
-                        ? 'Cante (solfeje) a nota destacada…'
+                        ? 'Cante em "Lá" ou "Hummm"…'
                         : 'Toque uma nota no violino…'
                     }
+                    onTapPlayReference={() => {
+                      if (currentNote) {
+                        setAssistedStep(true);
+                        playTargetReference(currentNote, mode === 'solfege');
+                      }
+                    }}
                   />
-                  <button
-                    type="button"
-                    className="btn-link"
-                    onClick={() => setShowMicHelpFingerboard((v) => !v)}
-                  >
-                    {showMicHelpFingerboard ? 'Esconder espelho' : 'Ver onde pôr o dedo'}
-                  </button>
+                  <div className="mic-stand-actions">
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => setShowMicHelpFingerboard((v) => !v)}
+                    >
+                      {showMicHelpFingerboard ? 'Esconder espelho' : 'Ver dedo'}
+                    </button>
+                    {currentNote && (
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => {
+                          setAssistedStep(true);
+                          setHoldProgress(0);
+                          setReattackPending(false);
+                          pitchGateRef.current.reset();
+                          setFeedbackTone('neutral');
+                          setFeedbackMsg(`Pulou ${currentNote.solfege}.`);
+                          advanceCursor(false, `note:${currentNote.id}`, 'note');
+                        }}
+                      >
+                        Pular nota →
+                      </button>
+                    )}
+                  </div>
                   {showMicHelpFingerboard && (
                     <ViolinFingerboard
                       targetNote={currentNote}

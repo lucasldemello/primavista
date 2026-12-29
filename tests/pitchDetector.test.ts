@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectPitchYIN } from '../src/audio/pitchDetector';
+import { detectPitchYIN, PitchNoteGate } from '../src/audio/pitchDetector';
 
 function makeViolinLikeWave(freqHz: number, sampleRate = 44100, length = 4096): Float32Array {
   const buf = new Float32Array(length);
@@ -38,5 +38,25 @@ describe('Detector de Pitch YIN para Violino', () => {
   it('ignora silêncio abaixo do threshold RMS', () => {
     const silence = new Float32Array(4096);
     expect(detectPitchYIN(silence, { sampleRate: 44100 })).toBeNull();
+  });
+
+  it('exige troca de arco (re-attack) antes de aceitar duas notas repetidas e avisa erro sustentado', () => {
+    const gate = new PitchNoteGate();
+    // 1ª arcada em Lá4 (MIDI 69)
+    expect(gate.evaluate({ nowMs: 0, targetMidi: 69, matched: true, confidence: 0.9, rms: 0.2, minConfidence: 0.68, holdMs: 110 }).status).toBe('none');
+    expect(gate.evaluate({ nowMs: 120, targetMidi: 69, matched: true, confidence: 0.9, rms: 0.2, minConfidence: 0.68, holdMs: 110 }).status).toBe('accept');
+
+    // Mesma arcada ainda soando logo depois (200ms, sem pausa) -> aguarda troca de arco
+    expect(gate.evaluate({ nowMs: 200, targetMidi: 69, matched: true, confidence: 0.9, rms: 0.18, minConfidence: 0.68, holdMs: 110 }).status).toBe('wait-reattack');
+
+    // Pequena pausa na troca de arco + nova arcada
+    gate.evaluate({ nowMs: 260, targetMidi: 69, matched: false, confidence: 0, rms: 0, minConfidence: 0.68, holdMs: 110 });
+    expect(gate.evaluate({ nowMs: 440, targetMidi: 69, matched: true, confidence: 0.9, rms: 0.22, minConfidence: 0.68, holdMs: 110 }).status).toBe('none');
+    expect(gate.evaluate({ nowMs: 560, targetMidi: 69, matched: true, confidence: 0.9, rms: 0.22, minConfidence: 0.68, holdMs: 110 }).status).toBe('accept');
+
+    // Nota errada segurada por >= 450ms -> wrong-note
+    gate.reset();
+    expect(gate.evaluate({ nowMs: 1000, targetMidi: 69, matched: false, confidence: 0.85, rms: 0.2, minConfidence: 0.68 }).status).toBe('none');
+    expect(gate.evaluate({ nowMs: 1460, targetMidi: 69, matched: false, confidence: 0.85, rms: 0.2, minConfidence: 0.68 }).status).toBe('wrong-note');
   });
 });

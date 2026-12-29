@@ -106,18 +106,28 @@ export class MicrophonePitchTracker {
   private buffer: Float32Array<ArrayBuffer> = new Float32Array(2048);
 
   private minFreqHz = 180;
+  private threshold = 0.16;
+  private rmsThreshold = 0.012;
 
-  setMinFreqHz(minFreqHz: number): void {
-    this.minFreqHz = minFreqHz;
+  setProfile(profile: 'violin' | 'voice'): void {
+    if (profile === 'voice') {
+      this.minFreqHz = 85;
+      this.threshold = 0.24;
+      this.rmsThreshold = 0.007;
+    } else {
+      this.minFreqHz = 180;
+      this.threshold = 0.16;
+      this.rmsThreshold = 0.012;
+    }
   }
 
   async start(
     onPitch: (pitch: DetectedPitch | null) => void,
-    options?: { minFreqHz?: number },
+    options?: { profile?: 'violin' | 'voice' },
   ): Promise<void> {
     this.stop();
-    if (options?.minFreqHz) {
-      this.minFreqHz = options.minFreqHz;
+    if (options?.profile) {
+      this.setProfile(options.profile);
     }
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -144,6 +154,8 @@ export class MicrophonePitchTracker {
       const result = detectPitchYIN(this.buffer, {
         sampleRate: this.ctx.sampleRate,
         minFreqHz: this.minFreqHz,
+        threshold: this.threshold,
+        rmsThreshold: this.rmsThreshold,
       });
       onPitch(result);
       this.rafId = requestAnimationFrame(tick);
@@ -165,5 +177,126 @@ export class MicrophonePitchTracker {
       this.ctx = null;
     }
     this.analyser = null;
+  }
+}
+
+export type GateStatus = 'accept' | 'wait-reattack' | 'wrong-note' | 'none';
+
+export interface GateEvaluation {
+  status: GateStatus;
+  holdProgress: number; // 0..1
+}
+
+/**
+ * Controla estabilidade, detecção de erro sustentado e separação de ataque (re-attack)
+ * entre notas consecutivas, evitando que notas repetidas disparem na mesma arcada.
+ */
+export class PitchNoteGate {
+  private lastMatchedMidi: number | null = null;
+  private lastMatchedAt = 0;
+  private peakRmsDuringMatch = 0;
+  private prevRms = 0;
+  private sawBreakSinceMatch = true;
+  private stableSince: number | null = null;
+  private stableMidi: number | null = null;
+  private wrongSince: number | null = null;
+  private lastValidAt = 0;
+
+  reset(): void {
+    this.lastMatchedMidi = null;
+    this.lastMatchedAt = 0;
+    this.peakRmsDuringMatch = 0;
+    this.prevRms = 0;
+    this.sawBreakSinceMatch = true;
+    this.stableSince = null;
+    this.stableMidi = null;
+    this.wrongSince = null;
+    this.lastValidAt = 0;
+  }
+
+  evaluate(params: {
+    nowMs: number;
+    targetMidi: number;
+    matched: boolean;
+    confidence: number;
+    rms: number;
+    minConfidence: number;
+    holdMs?: number;
+  }): GateEvaluation {
+    const {
+      nowMs,
+      targetMidi,
+      matched,
+      confidence,
+      rms,
+      minConfidence,
+      holdMs = 110,
+    } = params;
+
+    const isOnsetSpike = this.prevRms > 0 && rms > this.prevRms * 1.65 && rms > 0.025;
+    this.prevRms = rms;
+
+    if (!matched || confidence < minConfidence || rms < this.peakRmsDuringMatch * 0.45) {
+      if (!matched || rms < this.peakRmsDuringMatch * 0.45) {
+        this.sawBreakSinceMatch = true;
+      }
+      if (nowMs - this.lastValidAt > 60) {
+        this.stableSince = null;
+      }
+
+      // Se segurou uma nota errada com boa confiança por >= 450ms, avisa para corrigir
+      if (!matched && confidence >= minConfidence && rms > 0.01) {
+        if (this.wrongSince === null) this.wrongSince = nowMs;
+        if (nowMs - this.wrongSince >= 450) {
+          return { status: 'wrong-note', holdProgress: 0 };
+        }
+      } else {
+        this.wrongSince = null;
+      }
+      return { status: 'none', holdProgress: 0 };
+    }
+
+    this.wrongSince = null;
+    if (isOnsetSpike) {
+      this.sawBreakSinceMatch = true;
+    }
+
+    // Nota repetida: exige troca de arco/separação ou intervalo mínimo de 220ms
+    if (this.lastMatchedMidi === targetMidi) {
+      const elapsed = nowMs - this.lastMatchedAt;
+      if (!this.sawBreakSinceMatch && elapsed < 620) {
+        return { status: 'wait-reattack', holdProgress: 0 };
+      }
+      if (elapsed < 220) {
+        return { status: 'wait-reattack', holdProgress: 0 };
+      }
+    } else if (this.lastMatchedMidi !== null && nowMs - this.lastMatchedAt < 140) {
+      return { status: 'none', holdProgress: 0 };
+    }
+
+    this.lastValidAt = nowMs;
+    if (rms > this.peakRmsDuringMatch) {
+      this.peakRmsDuringMatch = rms;
+    }
+
+    if (this.stableMidi !== targetMidi || this.stableSince === null) {
+      this.stableMidi = targetMidi;
+      this.stableSince = nowMs;
+      return { status: 'none', holdProgress: 0.05 };
+    }
+
+    const held = nowMs - this.stableSince;
+    const holdProgress = Math.min(1, held / holdMs);
+
+    if (held >= holdMs) {
+      this.lastMatchedMidi = targetMidi;
+      this.lastMatchedAt = nowMs;
+      this.peakRmsDuringMatch = rms;
+      this.sawBreakSinceMatch = false;
+      this.stableSince = null;
+      return { status: 'accept', holdProgress: 1 };
+    }
+
+    return { status: 'none', holdProgress };
   }
 }

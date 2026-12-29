@@ -937,3 +937,38 @@ body {
   background: #d97706;
   margin-left: 0.25rem;
 }
+
+.tuner-bar.is-tappable {
+  cursor: pointer;
+}
+
+.tuner-hold-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: rgba(24, 81, 63, 0.28);
+  transition: width 60ms linear;
+}
+
+.tuner-reattack-banner {
+  margin: 0.55rem 0;
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  background: var(--varnish-soft);
+  color: var(--varnish);
+  border: 1px solid var(--varnish);
+  font-size: 0.84rem;
+  font-weight: 800;
+  text-align: center;
+}
+
+.tuner-labels .is-intune-label {
+  color: var(--accent);
+}
+
+.mic-stand-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
