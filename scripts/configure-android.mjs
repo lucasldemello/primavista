@@ -22,6 +22,21 @@ for (const perm of permissions) {
 fs.writeFileSync(manifestPath, manifest, 'utf8');
 console.log('Updated AndroidManifest.xml with audio and wake lock permissions.');
 
+// Copia os ícones gerados para android/app/src/main/res/mipmap-*
+const iconsSrcDir = path.resolve('resources/android/res');
+const androidResDir = path.resolve('android/app/src/main/res');
+if (fs.existsSync(iconsSrcDir)) {
+  fs.cpSync(iconsSrcDir, androidResDir, { recursive: true, force: true });
+  const bgValuesDir = path.join(androidResDir, 'values');
+  fs.mkdirSync(bgValuesDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(bgValuesDir, 'ic_launcher_background.xml'),
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#18513F</color>\n</resources>\n`,
+    'utf8',
+  );
+  console.log('Copied PrimaVista launcher icons into Android res.');
+}
+
 const mainActivityPath = path.resolve(
   'android/app/src/main/java/dev/lucasdemello/primavista/MainActivity.java',
 );

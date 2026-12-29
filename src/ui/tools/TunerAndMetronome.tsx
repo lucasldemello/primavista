@@ -10,7 +10,6 @@ import {
   type ViolinStringId,
 } from '../../core/music/theory';
 import { IconMic, IconPlay, IconStop } from '../icons/Icons';
-import { TunerMeter } from '../tuner/TunerMeter';
 
 interface TunerAndMetronomeProps {
   a4Hz: number;
@@ -36,7 +35,7 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
   const [detectedFreq, setDetectedFreq] = useState<number | null>(null);
   const [reading, setReading] = useState<PitchReading | null>(null);
   const [centsOff, setCentsOff] = useState<number | null>(null);
-  const [detectedStringName, setDetectedStringName] = useState<string>('Auto');
+  const [activeStringId, setActiveStringId] = useState<ViolinStringId | null>(null);
 
   // Metrônomo
   const [bpm, setBpm] = useState<number>(defaultBpm || 72);
@@ -92,7 +91,7 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
     setReading(null);
     setCentsOff(null);
     if (selectedStringRef.current === 'auto') {
-      setDetectedStringName('Auto');
+      setActiveStringId(null);
     }
     releaseWakeLockIfIdle(false, metronomeRunning);
   };
@@ -111,13 +110,12 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
               setReading(null);
               setCentsOff(null);
               if (selectedStringRef.current === 'auto') {
-                setDetectedStringName('Auto');
+                setActiveStringId(null);
               }
             }
             return;
           }
 
-          // Mediana móvel de 5 leituras para evitar tremor na agulha
           const win = freqWindowRef.current;
           win.push(detected.frequencyHz);
           if (win.length > 5) win.shift();
@@ -130,13 +128,13 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
           const sel = selectedStringRef.current;
           if (sel === 'auto') {
             const closest = findClosestViolinString(smoothFreq, a4Ref.current);
-            setDetectedStringName(closest.stringInfo.name);
+            setActiveStringId(closest.stringInfo.id);
             setCentsOff(closest.centsOff);
           } else {
             const strInfo = VIOLIN_STRINGS[sel];
             const targetFreq = midiToFrequency(strInfo.openMidi, a4Ref.current);
             const cents = Math.round(1200 * Math.log2(smoothFreq / targetFreq));
-            setDetectedStringName(strInfo.name);
+            setActiveStringId(strInfo.id);
             setCentsOff(cents);
           }
         },
@@ -154,11 +152,11 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
     freqWindowRef.current = [];
     if (id !== 'auto') {
       const str = VIOLIN_STRINGS[id];
-      setDetectedStringName(str.name);
+      setActiveStringId(str.id);
       muteUntilRef.current = performance.now() + 1800;
       void transport?.playReferenceNote(str.openMidi, 3.0, a4Hz);
     } else {
-      setDetectedStringName('Auto');
+      setActiveStringId(null);
     }
   };
 
@@ -204,16 +202,23 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
     }
   };
 
-  const tuningAdvice =
-    centsOff === null
-      ? 'Toque uma corda solta'
+  const clampedCents = centsOff === null ? 0 : Math.max(-50, Math.min(50, centsOff));
+  const orbLeftPct = 50 + clampedCents; // 0% (-50c) .. 100% (+50c)
+  const inTune = centsOff !== null && Math.abs(centsOff) <= 6;
+
+  const tuningAdvice = !tunerActive
+    ? 'Ligue o afinador ou toque uma corda para ouvir'
+    : centsOff === null
+      ? 'Passe o arco em qualquer corda'
       : selectedString !== 'auto' && Math.abs(centsOff) > 150
-        ? 'Corda errada ou oitava distante'
-        : Math.abs(centsOff) <= 6
+        ? 'Corda diferente ou oitava distante'
+        : inTune
           ? '✓ Corda afinada!'
           : centsOff < 0
-            ? 'Aperte leve (está grave)'
-            : 'Solte leve (está agudo)';
+            ? `Aperte a cravelha ↑ (${centsOff}c)`
+            : `Afrouxe a cravelha ↓ (+${centsOff}c)`;
+
+  const currentStringObj = activeStringId !== null ? VIOLIN_STRINGS[activeStringId] : null;
 
   return (
     <section className="card tools-card">
@@ -247,11 +252,14 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
 
       {subTab === 'tuner' && (
         <div className="tools-body">
-          <div className="card-head">
-            <div>
-              <span className="eyebrow">AFINADOR DE VIOLINO</span>
-              <h2>Sol · Ré · Lá · Mi</h2>
-            </div>
+          <div className="tuner-head-row">
+            <button
+              type="button"
+              className={`btn ${selectedString === 'auto' ? 'primary' : 'secondary'}`}
+              onClick={() => handleStringSelect('auto')}
+            >
+              Auto {selectedString === 'auto' ? 'ON' : ''}
+            </button>
             <button
               type="button"
               className={`btn ${tunerActive ? 'danger' : 'primary'}`}
@@ -263,56 +271,115 @@ export const TunerAndMetronome: React.FC<TunerAndMetronomeProps> = ({
 
           {tunerError && <p className="error-text">{tunerError}</p>}
 
-          <div className="tuner-strings-row" role="group" aria-label="Selecionar corda">
-            <button
-              type="button"
-              className={`btn ${selectedString === 'auto' ? 'primary' : 'secondary'}`}
-              onClick={() => handleStringSelect('auto')}
+          {/* Palco visual da agulha com grade sutil, bemol/sustenido e bolinha deslizante */}
+          <div className="headstock-gauge-stage" aria-live="polite">
+            <span className="gauge-accidental left">♭</span>
+            <div className="gauge-center-line" />
+            <span className="gauge-accidental right">♯</span>
+
+            <div
+              className={`gauge-orb ${inTune ? 'is-intune' : centsOff !== null ? 'is-detecting' : ''}`}
+              style={{ left: `${orbLeftPct}%` }}
             >
-              Auto
-            </button>
-            {VIOLIN_STRINGS.map((str) => (
-              <button
-                key={str.id}
-                type="button"
-                className={`btn ${selectedString === str.id ? 'primary' : 'secondary'}`}
-                onClick={() => handleStringSelect(str.id)}
-              >
-                {str.name}
-              </button>
-            ))}
+              <strong>
+                {currentStringObj
+                  ? currentStringObj.name
+                  : reading
+                    ? reading.solfegeName
+                    : '—'}
+              </strong>
+            </div>
+
+            <div className={`gauge-status-pill ${inTune ? 'is-intune' : ''}`}>
+              {tuningAdvice}
+            </div>
           </div>
 
-          <TunerMeter
-            active={tunerActive}
-            reading={reading}
-            targetSolfege={selectedString === 'auto' ? detectedStringName : VIOLIN_STRINGS[selectedString].name}
-            centsFromTarget={centsOff}
-            toleranceCents={6}
-            promptText="Passe o arco numa corda solta…"
-          />
+          {/* Cabeça / Voluta do violino com botões alinhados às 4 cravelhas reais */}
+          <div className="headstock-layout">
+            <div className="peg-col left">
+              {[VIOLIN_STRINGS[1], VIOLIN_STRINGS[0]].map((str) => {
+                const isSelected = selectedString === str.id || activeStringId === str.id;
+                return (
+                  <button
+                    key={str.id}
+                    type="button"
+                    className={`peg-btn ${isSelected ? 'is-active' : ''} ${isSelected && inTune ? 'is-intune' : ''}`}
+                    onClick={() => handleStringSelect(str.id)}
+                  >
+                    <strong>{str.name}</strong>
+                    <small>{str.id === 1 ? 'Ré₄' : 'Sol₃'}</small>
+                  </button>
+                );
+              })}
+            </div>
+
+            <svg
+              viewBox="0 0 140 165"
+              className="headstock-svg"
+              aria-hidden="true"
+            >
+              {/* Voluta e cravelheiro em madeira envernizada */}
+              <circle cx="70" cy="28" r="21" fill="#a85c26" stroke="#703812" strokeWidth="2" />
+              <path
+                d="M 70 28 m -11 0 a 11 11 0 1 1 22 0 a 8 8 0 1 1 -16 0 a 4 4 0 1 1 8 0"
+                fill="none"
+                stroke="#6b3410"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+              />
+              {/* Cravelhas esquerda (Ré em cima, Sol embaixo) */}
+              <rect x="8" y="64" width="32" height="12" rx="6" fill={activeStringId === 1 ? '#18513f' : '#2b241e'} />
+              <rect x="8" y="108" width="32" height="12" rx="6" fill={activeStringId === 0 ? '#18513f' : '#2b241e'} />
+              {/* Cravelhas direita (Lá em cima, Mi embaixo) */}
+              <rect x="100" y="64" width="32" height="12" rx="6" fill={activeStringId === 2 ? '#18513f' : '#2b241e'} />
+              <rect x="100" y="108" width="32" height="12" rx="6" fill={activeStringId === 3 ? '#18513f' : '#2b241e'} />
+
+              {/* Caixa de cravelhas */}
+              <path d="M 46 46 L 94 46 L 98 148 L 42 148 Z" fill="#9c5120" stroke="#6b3410" strokeWidth="2" />
+              <rect x="55" y="54" width="30" height="86" rx="5" fill="#1e1915" />
+              {/* Pestana */}
+              <rect x="40" y="146" width="60" height="7" rx="2.5" fill="#f3ead8" />
+              {/* 4 cordas */}
+              <line x1="59" x2="59" y1="112" y2="165" stroke={activeStringId === 0 ? '#e0914f' : '#d5cfc2'} strokeWidth="2.4" />
+              <line x1="66" x2="66" y1="68" y2="165" stroke={activeStringId === 1 ? '#e0914f' : '#d5cfc2'} strokeWidth="2" />
+              <line x1="74" x2="74" y1="68" y2="165" stroke={activeStringId === 2 ? '#e0914f' : '#d5cfc2'} strokeWidth="1.6" />
+              <line x1="81" x2="81" y1="112" y2="165" stroke={activeStringId === 3 ? '#e0914f' : '#d5cfc2'} strokeWidth="1.2" />
+            </svg>
+
+            <div className="peg-col right">
+              {[VIOLIN_STRINGS[2], VIOLIN_STRINGS[3]].map((str) => {
+                const isSelected = selectedString === str.id || activeStringId === str.id;
+                return (
+                  <button
+                    key={str.id}
+                    type="button"
+                    className={`peg-btn ${isSelected ? 'is-active' : ''} ${isSelected && inTune ? 'is-intune' : ''}`}
+                    onClick={() => handleStringSelect(str.id)}
+                  >
+                    <strong>{str.name}</strong>
+                    <small>{str.id === 2 ? 'Lá₄' : 'Mi₅'}</small>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="tuner-meta-footer">
-            <strong>{tuningAdvice}</strong>
-            <span>{detectedFreq ? `${detectedFreq.toFixed(1)} Hz` : `Lá = ${a4Hz} Hz`}</span>
+            <span>{detectedFreq ? `${detectedFreq.toFixed(1)} Hz` : 'Toque na corda para ouvir (3s)'}</span>
+            <div className="a4-mini-toggle">
+              {[440, 442].map((hz) => (
+                <button
+                  key={hz}
+                  type="button"
+                  className={a4Hz === hz ? 'active' : ''}
+                  onClick={() => onChangeA4(hz)}
+                >
+                  {hz} Hz
+                </button>
+              ))}
+            </div>
           </div>
-
-          <div className="a4-row">
-            <span>Referência:</span>
-            {[440, 442].map((hz) => (
-              <button
-                key={hz}
-                type="button"
-                className={`btn ${a4Hz === hz ? 'primary' : 'secondary'}`}
-                onClick={() => onChangeA4(hz)}
-              >
-                Lá = {hz} Hz
-              </button>
-            ))}
-          </div>
-          <p className="muted-hint">
-            Toque em qualquer corda (Sol, Ré, Lá, Mi) para ouvir 3 segundos do som real do violino e afinar de ouvido.
-          </p>
         </div>
       )}
 
